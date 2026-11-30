@@ -1,0 +1,11 @@
+name: probe
+on: workflow_dispatch
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo "NYXPROBE ${{ matrix.os }} $(sw_vers -productVersion) $(ls -d /Applications/Xcode_* | xargs -n1 basename | tr '\n' ' ')"
