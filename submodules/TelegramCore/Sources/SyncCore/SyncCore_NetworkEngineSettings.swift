@@ -5,7 +5,7 @@ public struct NetworkEngineSettings: Codable, Equatable {
     
     public static var defaultSettings: NetworkEngineSettings {
         #if os(macOS)
-        return NetworkEngineSettings(engine: .rust)
+        return NetworkEngineSettings(engine: .mtProtoKit)
         #else
         return NetworkEngineSettings(engine: .mtProtoKit)
         #endif
