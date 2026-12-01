@@ -2,13 +2,19 @@ name: NyxGram iOS
 on: workflow_dispatch
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 360
     steps:
+      - name: Pick Xcode
+        run: |
+          sw_vers; ls -d /Applications/Xcode_*
+          XC=$(ls -d /Applications/Xcode_2[67]*.app | sed 's#.*/Xcode_##; s#\.app$##' | sort -V | tail -1)
+          [ -n "$XC" ] || { echo "no Xcode 26/27 here"; exit 1; }
+          echo "XC=$XC" >> $GITHUB_ENV; echo "picked Xcode $XC"
       - name: Free disk
         run: |
           df -h /
-          for x in /Applications/Xcode_*.app; do [ "$x" = "/Applications/Xcode_26.6.0.app" ] || sudo rm -rf "$x" & done; wait
+          for x in /Applications/Xcode_*.app; do [ "$x" = "/Applications/Xcode_$XC.app" ] || sudo rm -rf "$x" & done; wait
           sudo rm -rf ~/Library/Developer/CoreSimulator /usr/local/share/dotnet ~/.android /usr/local/lib/android /opt/hostedtoolcache || true
           df -h /
       - uses: actions/checkout@v4
@@ -16,13 +22,14 @@ jobs:
           submodules: recursive
           fetch-depth: 0
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.6.0.app/Contents/Developer && xcodebuild -version
+        run: sudo xcode-select -s /Applications/Xcode_$XC.app/Contents/Developer && xcodebuild -version
       - name: Build
         run: |
           set -x
           sudo mkdir -p /Users/Shared && sudo chown $USER /Users/Shared
           cp -R $GITHUB_WORKSPACE /Users/Shared/telegram-ios
           cd /Users/Shared/telegram-ios
+          python3 -c "import json;p='versions.json';v=json.load(open(p));v['xcode']=v['deploy_xcode']='$XC';json.dump(v,open(p,'w'),indent=4)"
           BUILD_NUMBER=$(( $(git rev-list --count HEAD) + $(cat build_number_offset) ))
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           python3 -u build-system/Make/Make.py --bazelUserRoot=/private/var/tmp/_bazel_containerhost build \
