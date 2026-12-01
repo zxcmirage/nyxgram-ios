@@ -2,12 +2,16 @@ name: NyxGram iOS
 on: workflow_dispatch
 jobs:
   build:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 360
     steps:
       - name: Pick Xcode
         run: |
-          sw_vers; ls -d /Applications/Xcode_*
+          sw_vers; uname -m; ls -d /Applications/Xcode_* || true
           XC=$(find /Applications -maxdepth 1 -type d -name 'Xcode_2[67]*.app' | sed 's#.*/Xcode_##; s#\.app$##' | sort -V | tail -1)
           [ -n "$XC" ] || { echo "no Xcode 26/27 here"; exit 1; }
           echo "XC=$XC" >> $GITHUB_ENV; echo "picked Xcode $XC"
@@ -29,7 +33,14 @@ jobs:
           sudo mkdir -p /Users/Shared && sudo chown $USER /Users/Shared
           cp -R $GITHUB_WORKSPACE /Users/Shared/telegram-ios
           cd /Users/Shared/telegram-ios
-          python3 -c "import json;p='versions.json';v=json.load(open(p));v['xcode']=v['deploy_xcode']='$XC';json.dump(v,open(p,'w'),indent=4)"
+          BZV=$(python3 -c "import json;print(json.load(open('versions.json'))['bazel'].split(':')[0])")
+          ARCH=$(uname -m)
+          mkdir -p build-input
+          curl -fsSL -o build-input/bazel-$BZV-darwin-$ARCH https://github.com/bazelbuild/bazel/releases/download/$BZV/bazel-$BZV-darwin-$ARCH
+          chmod +x build-input/bazel-$BZV-darwin-$ARCH
+          BZSHA=$(shasum -a 256 build-input/bazel-$BZV-darwin-$ARCH | cut -d' ' -f1)
+          python3 -c "import json;p='versions.json';v=json.load(open(p));v['xcode']=v['deploy_xcode']='$XC';v['bazel']='$BZV:$BZSHA';json.dump(v,open(p,'w'),indent=4)"
+          cat versions.json
           BUILD_NUMBER=$(( $(git rev-list --count HEAD) + $(cat build_number_offset) ))
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           python3 -u build-system/Make/Make.py --bazelUserRoot=/private/var/tmp/_bazel_containerhost build \
@@ -40,5 +51,5 @@ jobs:
           cp bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa $GITHUB_WORKSPACE/out/NyxGram.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: NyxGram-iOS
+          name: NyxGram-iOS-${{ matrix.os }}
           path: out/NyxGram.ipa
