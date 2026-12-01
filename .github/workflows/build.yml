@@ -26,7 +26,11 @@ jobs:
           submodules: recursive
           fetch-depth: 0
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_$XC.app/Contents/Developer && xcodebuild -version
+        run: |
+          sudo xcode-select -s /Applications/Xcode_$XC.app/Contents/Developer && xcodebuild -version
+          # nyx: в Xcode 26 компилятор Metal не входит в комплект — докачиваем
+          xcodebuild -downloadComponent MetalToolchain || sudo xcodebuild -downloadComponent MetalToolchain
+          xcrun -f metal && echo "metal ok"
       - name: Build
         run: |
           set -x
