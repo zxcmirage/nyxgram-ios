@@ -8,13 +8,13 @@ jobs:
       - name: Pick Xcode
         run: |
           sw_vers; ls -d /Applications/Xcode_*
-          XC=$(ls -d /Applications/Xcode_2[67]*.app | sed 's#.*/Xcode_##; s#\.app$##' | sort -V | tail -1)
+          XC=$(find /Applications -maxdepth 1 -type d -name 'Xcode_2[67]*.app' | sed 's#.*/Xcode_##; s#\.app$##' | sort -V | tail -1)
           [ -n "$XC" ] || { echo "no Xcode 26/27 here"; exit 1; }
           echo "XC=$XC" >> $GITHUB_ENV; echo "picked Xcode $XC"
       - name: Free disk
         run: |
           df -h /
-          for x in /Applications/Xcode_*.app; do [ "$x" = "/Applications/Xcode_$XC.app" ] || sudo rm -rf "$x" & done; wait
+          for x in /Applications/Xcode_*.app; do [ "$x" = "/Applications/Xcode_$XC.app" ] || [ -L "$x" ] || sudo rm -rf "$x" & done; wait
           sudo rm -rf ~/Library/Developer/CoreSimulator /usr/local/share/dotnet ~/.android /usr/local/lib/android /opt/hostedtoolcache || true
           df -h /
       - uses: actions/checkout@v4
