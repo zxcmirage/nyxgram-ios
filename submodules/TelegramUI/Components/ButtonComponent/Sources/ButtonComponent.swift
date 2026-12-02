@@ -530,13 +530,20 @@ public final class ButtonComponent: Component {
                 mask.endPoint = CGPoint(x: 1, y: 1)
                 let r = max(0.001, radius)
                 mask.frame = CGRect(x: origin.x - r, y: origin.y - r, width: r * 2, height: r * 2)
-                mask.colors = (0...8).map { index in
-                    let t = CGFloat(index) / 8
-                    return UIColor.black.withAlphaComponent(1 - t * t * (3 - 2 * t)).cgColor
+                // nyx: explicit types — the inline expressions time out the type checker on slow CI
+                var maskColors: [CGColor] = []
+                var maskLocations: [NSNumber] = []
+                let edge: CGFloat = min(1.0, 18.0 / r)
+                let start: CGFloat = max(0.0, 1.0 - 18.0 / r)
+                for index in 0 ... 8 {
+                    let t: CGFloat = CGFloat(index) / 8.0
+                    let smooth: CGFloat = t * t * (3.0 - 2.0 * t)
+                    maskColors.append(UIColor.black.withAlphaComponent(1.0 - smooth).cgColor)
+                    let location: CGFloat = start + edge * t
+                    maskLocations.append(NSNumber(value: Double(location)))
                 }
-                mask.locations = (0...8).map { index in
-                    NSNumber(value: Double(max(0, 1 - 18 / r) + min(1, 18 / r) * CGFloat(index) / 8))
-                }
+                mask.colors = maskColors
+                mask.locations = maskLocations
                 layer.mask = mask
             }
         }
