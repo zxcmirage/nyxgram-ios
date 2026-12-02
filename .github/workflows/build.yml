@@ -37,6 +37,7 @@ jobs:
           sudo mkdir -p /Users/Shared && sudo chown $USER /Users/Shared
           cp -R $GITHUB_WORKSPACE /Users/Shared/telegram-ios
           cd /Users/Shared/telegram-ios
+          python3 nyx_patch_plisttool.py  # nyx: expired fake provisioning profiles -> warning
           BZV=$(python3 -c "import json;print(json.load(open('versions.json'))['bazel'].split(':')[0])")
           ARCH=$(uname -m)
           mkdir -p build-input
