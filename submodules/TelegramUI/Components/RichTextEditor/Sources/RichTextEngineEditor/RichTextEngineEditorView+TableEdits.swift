@@ -66,9 +66,18 @@ extension RichTextEngineEditorView {
                     restoreStyleFlat(NSRange(location: offset, length: block.length), from: block)
                     offset += block.length + 1
                 }
-                let target = cell.flatMap { wanted in
-                    freshRoles.firstIndex { $0.tableCellCoordinates.map { $0 == wanted } ?? false }
-                } ?? 0
+                // nyx: a plain loop — the nested closures here crash the Swift 6.2 (Xcode 26.3) SIL
+                // ownership verifier ("Found outside of lifetime use") in an optimized build.
+                var target = 0
+                if let wanted = cell {
+                    for index in freshRoles.indices {
+                        guard let coordinates = freshRoles[index].tableCellCoordinates else { continue }
+                        if coordinates.row == wanted.row && coordinates.column == wanted.column {
+                            target = index
+                            break
+                        }
+                    }
+                }
                 engineSelectedRange = NSRange(
                     location: flatOffset(ofRoleAt: roles.lowerBound + target), length: 0)
             }
@@ -351,3 +360,4 @@ extension RichTextEngineEditorView {
     }
 }
 #endif
+
