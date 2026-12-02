@@ -41,6 +41,7 @@ jobs:
           cd /Users/Shared/telegram-ios
           python3 nyx_patch_plisttool.py  # nyx: expired fake provisioning profiles -> warning
           [ "${XC%%.*}" -lt 27 ] && python3 nyx_patch_sdk26.py  # nyx: iOS 27.1 SDK API missing in Xcode 26
+          [ "$(uname -m)" = x86_64 ] && python3 nyx_patch_intel.py  # nyx: x86_64 WASI SDK on Intel macs
           BZV=$(python3 -c "import json;print(json.load(open('versions.json'))['bazel'].split(':')[0])")
           ARCH=$(uname -m)
           mkdir -p build-input
