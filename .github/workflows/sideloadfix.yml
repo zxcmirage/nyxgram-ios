@@ -2,7 +2,7 @@ name: NyxGram SideloadFix dylib
 on: workflow_dispatch
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel  # arm64 macOS runners queue for long; an Intel mac builds the arm64 dylib as well
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
