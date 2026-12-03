@@ -1576,11 +1576,10 @@ class Keychain: NSObject, MTKeychain {
 }
 #if os(iOS)
 func makeCloudDataContext(encryptionProvider: EncryptionProvider) -> CloudDataContext? {
-    if #available(iOS 10.0, *) {
-        return CloudDataContextImpl(encryptionProvider: encryptionProvider)
-    } else {
-        return nil
-    }
+    // NyxGram: no CloudKit. CloudData fetches Telegram's emergency datacenter list from
+    // Telegram's iCloud container, useless for our server, and CKContainer.default() traps
+    // (SIGTRAP) without the iCloud entitlement, which sideload certificates never have.
+    return nil
 }
 #endif
 

@@ -13,6 +13,10 @@
 //      drop kSecAttrAccessGroup, so items go to the app's default keychain group.
 //   3. -[NSUserDefaults initWithSuiteName:] for "group.*" suites gives the app's standard
 //      defaults.
+//   4. CloudKit: +[CKContainer defaultContainer], +containerWithIdentifier: and every -init…
+//      return a do-nothing stub. Without the iCloud entitlement CloudKit traps (SIGTRAP) the
+//      moment a container is created; NyxGram needs no CloudKit (TelegramCore only used it for
+//      Telegram's emergency datacenter list).
 //
 // The same source is built two ways: as NyxSideloadFix.dylib, injected into an already built
 // IPA (build.sh, .github/workflows/sideloadfix.yml), and linked into the app itself
@@ -130,6 +134,128 @@ static SecKeyRef nyx_SecKeyCreateRandomKey(CFDictionaryRef parameters, CFErrorRe
     }
 }
 
+#pragma mark - CloudKit stub
+
+// Answers every message without doing anything: void methods return, scalars return zero,
+// objects return nil, except the database getters, which return the stub again so that
+// container.database(with:).fetch(...) is a no-op too. Completion handlers are never called.
+@interface NyxCloudKitStub : NSProxy
+@end
+
+@implementation NyxCloudKitStub
+
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)selector {
+    Class classes[3] = { objc_getClass("CKContainer"), objc_getClass("CKDatabase"), [NSObject class] };
+    for (int i = 0; i < 3; i++) {
+        if (classes[i] != Nil && [classes[i] instancesRespondToSelector:selector]) {
+            NSMethodSignature *signature = [classes[i] instanceMethodSignatureForSelector:selector];
+            if (signature != nil) {
+                return signature;
+            }
+        }
+    }
+    return [NSMethodSignature signatureWithObjCTypes:"v@:"];
+}
+
+- (void)forwardInvocation:(NSInvocation *)invocation {
+    NSMethodSignature *signature = invocation.methodSignature;
+    NSUInteger length = signature.methodReturnLength;
+    if (length == 0) {
+        return;
+    }
+    const char *type = signature.methodReturnType;
+    while (*type != '\0' && strchr("rnNoORV", *type) != NULL) {
+        type++;
+    }
+    if (*type == '@') {
+        const char *name = sel_getName(invocation.selector);
+        id value = nil;
+        if (strncmp(name, "database", 8) == 0 || strstr(name, "CloudDatabase") != NULL) {
+            value = self;
+        }
+        [invocation setReturnValue:&value];
+        return;
+    }
+    void *zero = calloc(1, length);
+    if (zero != NULL) {
+        [invocation setReturnValue:zero];
+        free(zero);
+    }
+}
+
+- (BOOL)respondsToSelector:(SEL)selector {
+    Class container = objc_getClass("CKContainer");
+    Class database = objc_getClass("CKDatabase");
+    return (container != Nil && [container instancesRespondToSelector:selector]) || (database != Nil && [database instancesRespondToSelector:selector]);
+}
+
+- (NSString *)description {
+    return @"<NyxCloudKitStub>";
+}
+
+- (NSString *)debugDescription {
+    return @"<NyxCloudKitStub>";
+}
+
+@end
+
+static NyxCloudKitStub *nyx_cloudKitStub(void) {
+    static NyxCloudKitStub *stub = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        stub = [NyxCloudKitStub alloc]; // NSProxy has no -init; kept for the whole process
+    });
+    return stub;
+}
+
+// +defaultContainer, +containerWithIdentifier: (not an init family method: returns +0).
+static id nyx_ckContainerFactory(id self, SEL _cmd) {
+    return nyx_cloudKitStub();
+}
+
+// -init… (init family: returns +1). The receiver, an uninitialised CKContainer from +alloc,
+// is deliberately leaked: its -dealloc is not meant to run on an object that never inited.
+static id nyx_ckContainerInit(id self, SEL _cmd) {
+    return [nyx_cloudKitStub() retain];
+}
+
+static BOOL nyx_cloudKitStubInstalled = NO;
+
+// Main thread at launch (constructor) or dyld's image callback; CloudKit is normally loaded
+// already, as TelegramCore links it.
+static void nyx_installCloudKitStub(void) {
+    if (nyx_cloudKitStubInstalled) {
+        return;
+    }
+    Class container = objc_getClass("CKContainer");
+    if (container == Nil) {
+        return;
+    }
+    nyx_cloudKitStubInstalled = YES;
+
+    Class meta = object_getClass(container);
+    const char *factories[2] = { "defaultContainer", "containerWithIdentifier:" };
+    for (int i = 0; i < 2; i++) {
+        Method method = class_getInstanceMethod(meta, sel_registerName(factories[i]));
+        if (method != NULL) {
+            method_setImplementation(method, (IMP)nyx_ckContainerFactory);
+        }
+    }
+    unsigned int count = 0;
+    Method *methods = class_copyMethodList(container, &count);
+    for (unsigned int i = 0; i < count; i++) {
+        if (strncmp(sel_getName(method_getName(methods[i])), "init", 4) == 0) {
+            method_setImplementation(methods[i], (IMP)nyx_ckContainerInit);
+        }
+    }
+    free(methods);
+    NSLog(@"NyxSideloadFix: CloudKit disabled");
+}
+
+static void nyx_cloudKitImageAdded(const struct mach_header *header, intptr_t slide) {
+    nyx_installCloudKitStub();
+}
+
 #pragma mark - Installation
 
 // Only the app's own images (main executable, Frameworks/*) are rebound; system libraries
@@ -174,6 +300,12 @@ __attribute__((constructor)) static void nyx_sideloadFixInstall(void) {
     @autoreleasepool {
         nyx_swizzle([NSFileManager class], @selector(containerURLForSecurityApplicationGroupIdentifier:), (IMP)nyx_containerURL, &nyx_orig_containerURL);
         nyx_swizzle([NSUserDefaults class], @selector(initWithSuiteName:), (IMP)nyx_initWithSuiteName, &nyx_orig_initWithSuiteName);
+
+        // Now if CloudKit is loaded, otherwise when it is.
+        nyx_installCloudKitStub();
+        if (!nyx_cloudKitStubInstalled) {
+            _dyld_register_func_for_add_image(nyx_cloudKitImageAdded);
+        }
 
         // The originals come straight from Security, never from a GOT slot (which may still be
         // a lazy stub or already rebound).
