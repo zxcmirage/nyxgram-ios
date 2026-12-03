@@ -1,0 +1,14 @@
+name: NyxGram SideloadFix dylib
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build dylib
+        run: bash submodules/NyxSideloadFix/build.sh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NyxSideloadFix
+          path: out/NyxSideloadFix.dylib
