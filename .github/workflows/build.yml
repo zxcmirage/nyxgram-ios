@@ -58,7 +58,7 @@ jobs:
             --codesigningInformationPath=build-system/fake-codesigning \
             --configuration=release_arm64 --buildNumber=$BUILD_NUMBER
           mkdir -p $GITHUB_WORKSPACE/out
-          cp bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa $GITHUB_WORKSPACE/out/NyxGram.ipa
+          cp -L bazel-bin/Telegram/Telegram.ipa $GITHUB_WORKSPACE/out/NyxGram.ipa || cp "$(find -L bazel-out -path "*/bin/Telegram/Telegram.ipa" | head -1)" $GITHUB_WORKSPACE/out/NyxGram.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: NyxGram-iOS-${{ matrix.os }}
