@@ -124,9 +124,41 @@ final class PasscodeKeychain: PasscodeStorage {
             kSecAttrSynchronizable as String: false
         ]
         #if !os(macOS)
-        query[kSecAttrAccessGroup as String] = try account.hasPrefix("biometric.") ? self.environment.privateAccessGroup() : self.environment.sharedAccessGroup()
+        if account.hasPrefix("biometric.") {
+            query[kSecAttrAccessGroup as String] = try self.environment.privateAccessGroup()
+        } else {
+            let group = try self.environment.sharedAccessGroup()
+            // NyxGram: a re-signed sideload build may lack the app group keychain
+            // entitlement; then use the app's default keychain group instead.
+            if PasscodeKeychain.isKeychainGroupUsable(group) {
+                query[kSecAttrAccessGroup as String] = group
+            }
+        }
         #endif
         return query
+    }
+
+    private static let usableGroupsLock = NSLock()
+    private static var usableGroups: [String: Bool] = [:]
+
+    static func isKeychainGroupUsable(_ group: String) -> Bool {
+        usableGroupsLock.lock()
+        defer { usableGroupsLock.unlock() }
+        if let value = usableGroups[group] {
+            return value
+        }
+        let probe: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "org.nyxgram.keychain-probe",
+            kSecAttrAccount as String: "probe",
+            kSecAttrAccessGroup as String: group,
+            kSecReturnData as String: false,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        let status = SecItemCopyMatching(probe as CFDictionary, nil)
+        let usable = status != errSecMissingEntitlement
+        usableGroups[group] = usable
+        return usable
     }
 
     private func service(_ account: String) throws -> String {

@@ -59,8 +59,8 @@ public struct ExportedChatFolderLink: Equatable {
 public extension ExportedChatFolderLink {
     var slug: String {
         var slug = self.link
-        if slug.hasPrefix("https://t.me/addlist/") {
-            slug = String(slug[slug.index(slug.startIndex, offsetBy: "https://t.me/addlist/".count)...])
+        for prefix in ["https://t.me/addlist/", "https://nyxgram.new.tg/addlist/"] where slug.hasPrefix(prefix) {
+            slug = String(slug[slug.index(slug.startIndex, offsetBy: prefix.count)...])
         }
         return slug
     }

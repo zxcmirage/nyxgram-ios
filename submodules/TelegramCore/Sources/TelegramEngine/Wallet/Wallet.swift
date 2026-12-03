@@ -798,3 +798,63 @@ func _internal_performTonApiRequest(
         }
     }
 }
+
+// MARK: - NyxGram server ledger transfer
+
+/// NyxGram: the server keeps the wallet keys (Gram ledger), so a transfer is authorised with the
+/// account cloud password (tmp password) instead of a local signature. Same request as Android
+/// `GramWallet.nyxServerTransfer`: wallet.sendTransfer with a JSON body in data_normal.
+public enum NyxGramTransferError: Equatable {
+    case server(String)
+}
+
+func _internal_nyxServerGramTransfer(account: Account, recipientPeerId: EnginePeer.Id, amountNano: Int64, comment: String?, tmpPassword: Data) -> Signal<Never, NyxGramTransferError> {
+    let randomId = Int64.random(in: Int64.min ... Int64.max)
+    var body: [String: Any] = [
+        "version": 1,
+        "recipient_user_id": recipientPeerId.id._internalGetInt64Value(),
+        "random_id": randomId,
+        "amount_nanoton": amountNano,
+        "tmp_password": tmpPassword.base64EncodedString()
+    ]
+    if let comment, !comment.isEmpty {
+        body["comment"] = comment
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: body, options: []) else {
+        return .fail(.server("NULL_ERROR"))
+    }
+    return account.postbox.transaction { transaction -> Api.InputUser? in
+        guard recipientPeerId.namespace == Namespaces.Peer.CloudUser, let peer = transaction.getPeer(recipientPeerId) else {
+            return nil
+        }
+        return apiInputUser(peer)
+    }
+    |> castError(NyxGramTransferError.self)
+    |> mapToSignal { inputUser -> Signal<Never, NyxGramTransferError> in
+        guard let inputUser else {
+            return .fail(.server("WALLET_SEND_USER_ONLY"))
+        }
+        return account.network.request(Api.functions.wallet.sendTransfer(
+            flags: 0,
+            dataNormal: Buffer(data: data),
+            dataGasless: nil,
+            userId: inputUser,
+            randomId: randomId
+        ), automaticFloodWait: false)
+        |> mapError { error -> NyxGramTransferError in
+            let description: String = error.errorDescription
+            return .server(description.isEmpty ? "NULL_ERROR" : description)
+        }
+        |> mapToSignal { updates -> Signal<Never, NyxGramTransferError> in
+            account.stateManager.addUpdates(updates)
+            return .complete()
+        }
+    }
+}
+
+public extension TelegramEngine.Wallet {
+    /// NyxGram: send Gram to a NyxGram user through the server ledger (see `_internal_nyxServerGramTransfer`).
+    func nyxServerGramTransfer(recipientPeerId: EnginePeer.Id, amountNano: Int64, comment: String?, tmpPassword: Data) -> Signal<Never, NyxGramTransferError> {
+        return _internal_nyxServerGramTransfer(account: self.account, recipientPeerId: recipientPeerId, amountNano: amountNano, comment: comment, tmpPassword: tmpPassword)
+    }
+}

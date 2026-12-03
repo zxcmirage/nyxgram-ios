@@ -475,9 +475,9 @@ final class BusinessLinksSetupScreenComponent: Component {
                             
                             let linkValue: String
                             if url == "phone", let phoneNumber = component.initialData.accountPeer?.phone {
-                                linkValue = "t.me/+\(phoneNumber)"
+                                linkValue = "nyxgram.new.tg/+\(phoneNumber)"
                             } else if url == "username", let addressName = component.initialData.accountPeer?.addressName {
-                                linkValue = "t.me/\(addressName)"
+                                linkValue = "nyxgram.new.tg/\(addressName)"
                             } else {
                                 return
                             }

@@ -1879,3 +1879,34 @@ func _internal_fulfillStarsSubscription(account: Account, peerId: EnginePeer.Id,
         |> ignoreValues
     }
 }
+
+// NyxGram: another user's Stars balance for the profile balance pill, as on Android
+// (ProfileBalanceView.nyxPeerStars): payments.getStarsStatus(peer); the balance is
+// visible only when the server lists that user in the reply, otherwise nil (hidden).
+func _internal_nyxPeerStarsBalance(account: Account, peerId: EnginePeer.Id) -> Signal<Int64?, NoError> {
+    return account.postbox.transaction { transaction -> Api.InputPeer? in
+        return transaction.getPeer(peerId).flatMap(apiInputPeer)
+    }
+    |> mapToSignal { inputPeer -> Signal<Int64?, NoError> in
+        guard let inputPeer else {
+            return .single(nil)
+        }
+        return account.network.request(Api.functions.payments.getStarsStatus(flags: 0, peer: inputPeer))
+        |> map(Optional.init)
+        |> `catch` { _ -> Signal<Api.payments.StarsStatus?, NoError> in
+            return .single(nil)
+        }
+        |> map { result -> Int64? in
+            guard let result else {
+                return nil
+            }
+            switch result {
+            case let .starsStatus(starsStatusData):
+                guard starsStatusData.users.contains(where: { $0.peerId == peerId }) else {
+                    return nil
+                }
+                return max(0, StarsAmount(apiAmount: starsStatusData.balance).value)
+            }
+        }
+    }
+}

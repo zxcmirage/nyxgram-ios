@@ -1590,17 +1590,25 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     peerWalletScreen.openScreen(self.context.sharedContext.makeWalletScreen(context: self.context))
                     return
                 }
-                guard let walletContext = self.context.walletContext else { return }
-                let sendController = WalletSendScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, useDefaultAccent: false, peer: peer, walletContext: walletContext, allowOpenRecipientChat: false, completed: { [weak self] in
+                // NyxGram: Gram lives in our server ledger (keys on the server), so a transfer to
+                // another user goes through the server with the cloud password, as on Android.
+                let _ = peerWalletScreen
+                nyxPresentGramTransfer(context: self.context, peer: peer, present: { [weak controller] c in
+                    controller?.present(c, in: .window(.root))
+                }, completed: { [weak self] in
                     guard let self, let navigationController = self.controller?.navigationController as? NavigationController else { return }
                     self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: self.context, chatLocation: .peer(peer), keepStack: .default, useExisting: true, completion: { chatController in
                         chatController.scrollToEndOfHistory()
                     }))
                 })
-                sendController.navigationPresentation = .modal
-                peerWalletScreen.openScreen(sendController)
             })
             controller.push(screen)
+        }
+
+        // NyxGram: the Stars part of the balance pill opens the Stars screen (own profile, as on Android)
+        self.headerNode.openStars = { [weak self] in
+            guard let self, let controller = self.controller, let starsContext = self.context.starsContext else { return }
+            controller.push(self.context.sharedContext.makeStarsTransactionsScreen(context: self.context, starsContext: starsContext))
         }
         
         self.headerNode.cancelUpload = { [weak self] in
@@ -2559,7 +2567,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 }
             }
             if !found {
-                self.openUrl(url: "https://t.me/nft/\(slug)", concealed: false, external: false)
+                self.openUrl(url: "https://nyxgram.new.tg/nft/\(slug)", concealed: false, external: false)
             }
         }
         
@@ -3874,7 +3882,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 return
             }
             if case let .user(peer) = peer, let username = peer.addressName {
-                strongSelf.openShareLink(url: "https://t.me/\(username)")
+                strongSelf.openShareLink(url: "https://nyxgram.new.tg/\(username)")
             }
         })
     }

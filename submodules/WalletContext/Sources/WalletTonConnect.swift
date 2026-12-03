@@ -1289,7 +1289,7 @@ public struct TonConnectLink: Equatable, Sendable {
         if scheme == "tc" || (telegramScheme && host == "ton-connect") { return true }
         let items = url.queryItems ?? []
         let carriesStart = items.contains { $0.name == "startapp" && $0.value?.hasPrefix("tonconnect-") == true }
-        let walletLink = (scheme == "https" && host == "t.me" && ["/sendgrams", "/sendgrams/"].contains(url.path.lowercased()))
+        let walletLink = (scheme == "https" && (host == "t.me" || host == "nyxgram.new.tg") && ["/sendgrams", "/sendgrams/"].contains(url.path.lowercased()))
             || (telegramScheme && host == "sendgrams")
         if walletLink {
             return carriesStart || items.contains { ["id", "v", "r"].contains($0.name) }

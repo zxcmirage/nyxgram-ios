@@ -884,7 +884,7 @@ private final class WalletCollectibleContentComponent: Component {
             )
             var items: [ContextMenuItem] = []
             if component.collectible.kind == .gift, let slug = component.collectible.giftSlug {
-                let link = "https://t.me/nft/\(slug)"
+                let link = "https://nyxgram.new.tg/nft/\(slug)"
                 items.append(.action(ContextMenuActionItem(
                     text: environment.strings.Gift_View_Context_CopyLink,
                     icon: { theme in

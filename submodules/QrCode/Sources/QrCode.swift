@@ -16,7 +16,7 @@ private enum QrCodePreheater {
     static let once: Void = {
         DispatchQueue.global(qos: .utility).async {
             autoreleasepool {
-                let _ = qrCode(string: "https://t.me/telegram", color: .black, icon: .none, ecl: "Q").start()
+                let _ = qrCode(string: "https://nyxgram.new.tg/telegram", color: .black, icon: .none, ecl: "Q").start()
             }
         }
     }()

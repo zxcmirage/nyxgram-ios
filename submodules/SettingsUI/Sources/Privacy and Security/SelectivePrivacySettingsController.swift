@@ -978,7 +978,7 @@ private func selectivePrivacySettingsControllerEntries(presentationData: Present
     let disableForText: String
     let enableForText: String
     
-    let phoneLink = "https://t.me/+\(phoneNumber)"
+    let phoneLink = "https://nyxgram.new.tg/+\(phoneNumber)"
     var settingInfoLink = phoneLink
     
     switch kind {

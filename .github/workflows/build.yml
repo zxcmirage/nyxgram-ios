@@ -43,6 +43,7 @@ jobs:
           [ "${XC%%.*}" -lt 27 ] && python3 nyx_patch_sdk26.py  # nyx: iOS 27.1 SDK API missing in Xcode 26
           [ "$(uname -m)" = x86_64 ] && python3 nyx_patch_intel.py  # nyx: x86_64 WASI SDK on Intel macs
           echo "build --host_macos_minimum_os=13.0 --macos_minimum_os=13.0" >> .bazelrc  # nyx: host tools (SwiftTL) must run on the runner macOS 15, not only 26.2
+          echo "build --//Telegram:disableExtensions" >> .bazelrc  # nyx: no Share/Notification/Widget/Intents/Broadcast extensions (sideload re-signing breaks them)
           BZV=$(python3 -c "import json;print(json.load(open('versions.json'))['bazel'].split(':')[0])")
           ARCH=$(uname -m)
           mkdir -p build-input

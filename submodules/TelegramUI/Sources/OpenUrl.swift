@@ -225,7 +225,7 @@ private func makeInternalUrlHandler(
 }
 
 private let internetSchemes: [String] = ["http", "https"]
-private let telegramMeHosts: [String] = ["t.me", "telegram.me", "telegram.dog"]
+private let telegramMeHosts: [String] = ["t.me", "telegram.me", "telegram.dog", "nyxgram.new.tg"] // NyxGram
 
 private func handleInternetUrl(
     parsedUrl: URL,
@@ -245,7 +245,7 @@ private func handleInternetUrl(
     }
     
     if isInternetUrl {
-        if let host = parsedUrl.host, telegramMeHosts.contains(host) {
+        if let host = parsedUrl.host, telegramMeHosts.contains(host), !isNyxGramSiteUrl(parsedUrl.absoluteString) {
             handleInternalUrl(parsedUrl.absoluteString)
         } else {
             let settings = combineLatest(
@@ -462,7 +462,7 @@ private func openCheckedExternalUrl(context: AccountContext, urlContext: OpenURL
                       let components = URLComponents(url: parsedUrl, resolvingAgainstBaseURL: false) else {
                     return
                 }
-                handleInternalUrl("https://t.me/sendgrams" + (components.percentEncodedQuery.map { "?" + $0 } ?? ""))
+                handleInternalUrl("https://nyxgram.new.tg/sendgrams" + (components.percentEncodedQuery.map { "?" + $0 } ?? ""))
                 return
             }
             if let query = parsedUrl.query, let params = QueryParameters(query) {
@@ -1062,7 +1062,7 @@ private func openCheckedExternalUrl(context: AccountContext, urlContext: OpenURL
     }
     
     if let scheme = parsedUrl.scheme, internetSchemes.contains(scheme) {
-        if let host = parsedUrl.host, telegramMeHosts.contains(host) {
+        if let host = parsedUrl.host, telegramMeHosts.contains(host), !isNyxGramSiteUrl(parsedUrl.absoluteString) {
             continueHandling()
         } else {
             if isTelegramWebShortLink(parsedUrl.absoluteString) {

@@ -4,6 +4,7 @@ import UrlEscaping
 private let whitelistedHosts: Set<String> = Set([
     "t.me",
     "telegram.me",
+    "nyxgram.new.tg",
     "telegra.ph",
     "telesco.pe",
     "fragment.com"

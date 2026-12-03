@@ -21,7 +21,7 @@ func makeWebAppTelegramLink(pathFull: String) -> String? {
     guard url.scheme?.lowercased() == "https" else {
         return nil
     }
-    guard url.host?.lowercased() == "t.me" else {
+    guard url.host?.lowercased() == "t.me" || url.host?.lowercased() == "nyxgram.new.tg" else {
         return nil
     }
     guard url.user == nil, url.password == nil, url.fragment == nil else {

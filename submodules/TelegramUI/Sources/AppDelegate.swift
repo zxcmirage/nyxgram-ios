@@ -691,9 +691,19 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             networkEngineFactory: RustNetworkEngineFactory()
         )
         
-        guard let appGroupUrl = maybeAppGroupUrl else {
-            self.mainWindow?.presentNative(UIAlertController(title: nil, message: "Error 2", preferredStyle: .alert))
-            return true
+        // NyxGram: after sideload re-signing (Scarlet/ESign/AltStore) the app group
+        // entitlement is often missing and containerURL returns nil. Upstream stopped
+        // here with an "Error 2" alert on a not-yet-visible window: a black screen.
+        // Fall back to a private folder inside the app sandbox (extensions are not
+        // shipped in NyxGram, so nothing else needs the shared container).
+        let appGroupUrl: URL
+        if let maybeAppGroupUrl {
+            appGroupUrl = maybeAppGroupUrl
+        } else {
+            let fallbackUrl = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("nyx-group", isDirectory: true)
+            let _ = try? FileManager.default.createDirectory(at: fallbackUrl, withIntermediateDirectories: true, attributes: nil)
+            NSLog("NyxGram: app group \(appGroupName) unavailable, using \(fallbackUrl.path)")
+            appGroupUrl = fallbackUrl
         }
         
         var isDebugConfiguration = false

@@ -11,7 +11,8 @@ import WalletContext
 
 private let baseTelegramMePaths = [
     "telegram.me",
-    "t.me", "telegram.dog"
+    "t.me", "telegram.dog",
+    "nyxgram.new.tg" // NyxGram: our own link domain, handled like t.me
 ]
 private let telegramWebShortLinkHosts = [
     "a.t.me", 
@@ -282,7 +283,7 @@ public func parseInternalUrl(sharedContext: SharedAccountContext, context: Accou
                             }
                         }
                         if let _ = url {
-                            return .internalInstantView(url: "https://t.me/\(query)")
+                            return .internalInstantView(url: "https://nyxgram.new.tg/\(query)")
                         }
                     } else if peerName == "contact" {
                         var code: String?
@@ -344,7 +345,7 @@ public func parseInternalUrl(sharedContext: SharedAccountContext, context: Accou
                             }
                         }
                         if let _ = token {
-                            return .oauth(url: "https://t.me/\(query)")
+                            return .oauth(url: "https://nyxgram.new.tg/\(query)")
                         }
                     } else {
                         if let value = queryItems.first(where: { $0.name == "free" })?.value, !value.isEmpty {
@@ -914,7 +915,7 @@ private func resolveInternalUrl(context: AccountContext, url: ParsedInternalUrl)
         case let .premiumOffer(reference):
             return .single(.result(.premiumOffer(reference: reference)))
         case let .sendGrams(queryItems):
-            var walletUrl = URLComponents(string: "https://t.me/sendgrams")!
+            var walletUrl = URLComponents(string: "https://nyxgram.new.tg/sendgrams")!
             walletUrl.queryItems = queryItems
             walletUrl.percentEncodedQuery = walletUrl.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
             if let value = walletUrl.string, WalletContext.isTonConnectUrl(value) {
@@ -1511,7 +1512,39 @@ private func resolveInternalUrl(context: AccountContext, url: ParsedInternalUrl)
     }
 }
 
+// NyxGram: pages of our site that must open in the browser, not as in-app deep links
+// (same list as Android Browser.isInternalUri: faq, help/, web, download/, market, explorer, status).
+public func isNyxGramSiteUrl(_ url: String) -> Bool {
+    var rest = url.lowercased()
+    for scheme in ["https://", "http://"] where rest.hasPrefix(scheme) {
+        rest = String(rest.dropFirst(scheme.count))
+    }
+    guard rest.hasPrefix("nyxgram.new.tg/") else {
+        return false
+    }
+    var path = String(rest.dropFirst("nyxgram.new.tg/".count))
+    if let end = path.firstIndex(where: { $0 == "?" || $0 == "#" }) {
+        path = String(path[..<end])
+    }
+    if path.hasSuffix("/") {
+        path.removeLast()
+    }
+    let first = path.split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
+    let hasSub = path.contains("/")
+    switch first {
+    case "faq", "web", "market", "explorer", "status":
+        return true
+    case "help", "download":
+        return hasSub
+    default:
+        return false
+    }
+}
+
 public func isTelegramMeLink(_ url: String) -> Bool {
+    if isNyxGramSiteUrl(url) {
+        return false
+    }
     let schemes = ["http://", "https://", ""]
     for basePath in baseTelegramMePaths {
         for scheme in schemes {
@@ -1701,6 +1734,9 @@ public func resolveUrlImpl(context: AccountContext, peerId: EnginePeer.Id?, url:
             }
             
             if isTelegramWebShortLink(url) {
+                return .single(.result(.externalUrl(url)))
+            }
+            if isNyxGramSiteUrl(url) {
                 return .single(.result(.externalUrl(url)))
             }
 

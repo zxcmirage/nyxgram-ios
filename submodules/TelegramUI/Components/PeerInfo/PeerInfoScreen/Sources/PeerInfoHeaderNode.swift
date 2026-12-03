@@ -251,6 +251,82 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     
     var displaySavedMusic: (() -> Void)?
     var openWallet: (() -> Void)?
+    var openStars: (() -> Void)?
+
+    // NyxGram: profile photo banner (Android NyxBanner)
+    private let nyxBannerView = NyxBannerView()
+    private var nyxBannerUserId: Int64?
+    private var nyxBannerUnsubscribe: (() -> Void)?
+
+    private func nyxBannerImage(peer: EnginePeer?) -> UIImage? {
+        var userId: Int64?
+        if case let .user(user) = peer {
+            userId = user.id.id._internalGetInt64Value()
+        }
+        if self.nyxBannerUserId != userId {
+            self.nyxBannerUserId = userId
+            self.nyxBannerUnsubscribe?()
+            self.nyxBannerUnsubscribe = nil
+            if let userId {
+                self.nyxBannerUnsubscribe = NyxBannerStore.shared.subscribe(userId: userId, { [weak self] _ in
+                    guard let self, self.nyxBannerUserId == userId else {
+                        return
+                    }
+                    self.requestUpdateLayout?(true)
+                })
+            }
+        }
+        guard let userId else {
+            return nil
+        }
+        return NyxBannerStore.shared.image(userId: userId)
+    }
+
+    // NyxGram: Stars part of the balance pill (Android ProfileBalanceView): own balance always,
+    // another user's balance when the server shows it (payments.getStarsStatus(peer)).
+    private var nyxStarsPeerId: EnginePeer.Id?
+    private var nyxStarsBalance: Int64?
+    private let nyxStarsDisposable = MetaDisposable()
+
+    private func nyxUpdateStarsSource(peer: EnginePeer?) {
+        let peerId: EnginePeer.Id?
+        if case let .user(user) = peer, user.botInfo == nil {
+            peerId = user.id
+        } else {
+            peerId = nil
+        }
+        if self.nyxStarsPeerId == peerId {
+            return
+        }
+        self.nyxStarsPeerId = peerId
+        self.nyxStarsBalance = nil
+        guard let peerId else {
+            self.nyxStarsDisposable.set(nil)
+            return
+        }
+        let signal: Signal<Int64?, NoError>
+        if peerId == self.context.account.peerId {
+            if let starsContext = self.context.starsContext {
+                signal = starsContext.state
+                |> map { state -> Int64? in
+                    return state.flatMap { max(0, $0.balance.value) } ?? 0
+                }
+            } else {
+                signal = .single(0)
+            }
+        } else {
+            signal = self.context.engine.payments.nyxPeerStarsBalance(peerId: peerId)
+        }
+        self.nyxStarsDisposable.set((signal
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).startStrict(next: { [weak self] value in
+            guard let self, self.nyxStarsPeerId == peerId, self.nyxStarsBalance != value else {
+                return
+            }
+            self.nyxStarsBalance = value
+            self.requestUpdateLayout?(false)
+        }))
+    }
     
     var displayPremiumIntro: ((UIView, PeerEmojiStatus?, Signal<(TelegramMediaFile, LoadedStickerPack)?, NoError>, Bool) -> Void)?
     var displayStatusPremiumIntro: (() -> Void)?
@@ -460,6 +536,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     
     deinit {
         self.emojiStatusPackDisposable.dispose()
+        self.nyxStarsDisposable.dispose()
+        self.nyxBannerUnsubscribe?()
     }
     
     /// VoiceOver: the avatar, name and status (with the buttons, in `PeerInfoHeaderRegularContentNode`), then the gifts
@@ -687,17 +765,27 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         } else {
             backgroundCoverSubject = nil
         }
+        // NyxGram: with a banner the header uses the dark style (white name, glass buttons), as on Android
+        let nyxBannerImage = self.nyxBannerImage(peer: peer)
+        if nyxBannerImage != nil {
+            hasBackground = true
+        }
         
         let currentSavedMusic = self.profileMusic(peer: peer, screenData: screenData)
+        self.nyxUpdateStarsSource(peer: peer)
         let currentWalletBalance: Int64?
-        if !self.isSettings, let balance = (screenData?.cachedData as? CachedUserData)?.walletCard?.balance, balance >= 100_000_000 {
+        // NyxGram: as on Android, the Gram part is shown whenever the user has a wallet card
+        // (not on the Settings tab); the Stars part comes from nyxStarsBalance.
+        if !self.isSettings, let balance = (screenData?.cachedData as? CachedUserData)?.walletCard?.balance {
             currentWalletBalance = balance
         } else {
             currentWalletBalance = nil
         }
+        let nyxStarsAmount: Int64? = self.nyxStarsBalance
+        let hasBalancePill = currentWalletBalance != nil || nyxStarsAmount != nil
         let musicHeight: CGFloat = hasBackground || self.isAvatarExpanded ? 24.0 : 16.0
         let bottomInset: CGFloat = currentSavedMusic != nil ? musicHeight : 0.0
-        let balanceInset: CGFloat = currentWalletBalance != nil ? 32.0 : 0.0
+        let balanceInset: CGFloat = hasBalancePill ? 32.0 : 0.0
         
         let isLandscape = containerInset > 16.0
         
@@ -2078,7 +2166,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             self.avatarListNode.avatarContainerNode.canAttachVideo = false
         }
         
-        if currentWalletBalance != nil && !self.isAvatarExpanded && !self.isSettings {
+        if hasBalancePill && !self.isAvatarExpanded && !self.isSettings {
             let balanceBottom = max(subtitleFrame.maxY, usernameFrame.maxY) + 8.0 + 20.0
             let contentBelowBalance: CGFloat = self.isMyProfile ? 16.0 : 12.0 + 58.0 + 16.0
             let existingHeaderExtension: CGFloat = self.isMyProfile ? 20.0 : 99.0
@@ -2483,6 +2571,21 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             } else {
                 transition.updateFrame(view: backgroundCoverView, frame: CGRect(origin: CGPoint(x: -bannerInset, y: bannerFrame.height - backgroundCoverSize.height), size: backgroundCoverSize))
             }
+            // NyxGram: the banner lies right above the cover (below the gifts), over the same area
+            if let nyxBannerImage {
+                if self.nyxBannerView.superview !== self.backgroundBannerView {
+                    self.backgroundBannerView.insertSubview(self.nyxBannerView, aboveSubview: backgroundCoverView)
+                    self.nyxBannerView.frame = backgroundCoverView.frame
+                } else {
+                    transition.updateFrame(view: self.nyxBannerView, frame: backgroundCoverView.frame)
+                }
+                if self.nyxBannerView.image !== nyxBannerImage {
+                    self.nyxBannerView.setImage(nyxBannerImage, animated: true)
+                }
+            } else if self.nyxBannerView.superview != nil {
+                self.nyxBannerView.setImage(nil, animated: false)
+                self.nyxBannerView.removeFromSuperview()
+            }
             if backgroundCoverAnimateIn {
                 if !self.isAvatarExpanded {
                     backgroundCoverView.willAnimateIn()
@@ -2588,13 +2691,22 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
         }
         
-        if let currentWalletBalance {
+        if hasBalancePill {
             let balance = self.walletBalance ?? {
                 let componentView = ComponentView<Empty>()
                 self.walletBalance = componentView
                 return componentView
             }()
-            let formattedBalance = formatTonAmountText(currentWalletBalance, dateTimeFormat: presentationData.dateTimeFormat, maxDecimalPositions: 2)
+            let formattedBalance = currentWalletBalance.flatMap { formatTonAmountText($0, dateTimeFormat: presentationData.dateTimeFormat, maxDecimalPositions: 2) } ?? ""
+            // Android: DecimalFormat("#,##0", Locale.US)
+            let formattedStars: String = nyxStarsAmount.flatMap { value -> String in
+                let formatter = NumberFormatter()
+                formatter.locale = Locale(identifier: "en_US")
+                formatter.numberStyle = .decimal
+                formatter.groupingSeparator = ","
+                formatter.usesGroupingSeparator = true
+                return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+            } ?? ""
             let decimalSeparator = presentationData.dateTimeFormat.decimalSeparator
             let isOverlay = self.isAvatarExpanded || hasBackground
             let primaryColor = isOverlay ? UIColor.white : presentationData.theme.list.itemPrimaryTextColor
@@ -2611,44 +2723,96 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             // Shrink unusually long amounts/localizations to fit the profile band.
             let maximumBalanceWidth = max(1.0, width - stripLeft - stripRight - 32.0)
             let titleWidth = (balanceTitle as NSString).size(withAttributes: [.font: Font.regular(12.0)]).width
-            let amountWidth = (formattedBalance as NSString).size(withAttributes: [.font: Font.semibold(12.0)]).width
-            let textScale = min(1.0, max(1.0, maximumBalanceWidth - 52.0) / max(1.0, titleWidth + amountWidth))
+            let amountWidth = ((formattedBalance + formattedStars) as NSString).size(withAttributes: [.font: Font.semibold(12.0)]).width
+            let segmentsExtra: CGFloat = (currentWalletBalance != nil && nyxStarsAmount != nil) ? 40.0 : 0.0
+            let textScale = min(1.0, max(1.0, maximumBalanceWidth - 52.0 - segmentsExtra) / max(1.0, titleWidth + amountWidth))
             let amountText = tonAmountAttributedString(formattedBalance, integralFont: Font.semibold(12.0 * textScale), fractionalFont: Font.semibold(9.0 * textScale), color: primaryColor, decimalSeparator: decimalSeparator)
+            let isOwnStars = self.nyxStarsPeerId == self.context.account.peerId
+
+            var segments: [AnyComponentWithIdentity<Empty>] = [
+                AnyComponentWithIdentity(
+                    id: "title",
+                    component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: balanceTitle, font: Font.regular(12.0 * textScale), textColor: primaryColor))))
+                )
+            ]
+            if currentWalletBalance != nil {
+                let gramContent = AnyComponent(HStack([
+                    AnyComponentWithIdentity(
+                        id: self.isAvatarExpanded ? "iconCutout" : "iconWithStar",
+                        component: self.isAvatarExpanded ? AnyComponent(Image(image: self.walletBalanceCutoutIcon(color: iconColor), size: CGSize(width: 14.0, height: 14.0), contentMode: .center)) : AnyComponent(ZStack([
+                            AnyComponentWithIdentity(
+                                id: "base",
+                                component: AnyComponent(BundleIconComponent(name: "Wallet/TopGram", tintColor: iconColor, maxSize: CGSize(width: 14.0, height: 14.0)))
+                            ),
+                            AnyComponentWithIdentity(
+                                id: "star",
+                                component: AnyComponent(BundleIconComponent(name: "Wallet/TransactionGramHighlight", tintColor: .white, maxSize: CGSize(width: 14.0, height: 14.0)))
+                            )
+                        ]))
+                    ),
+                    AnyComponentWithIdentity(
+                        id: "amount",
+                        component: AnyComponent(MultilineTextComponent(text: .plain(amountText)))
+                    ),
+                    AnyComponentWithIdentity(
+                        id: "arrow",
+                        component: AnyComponent(BundleIconComponent(name: "Item List/InlineTextRightArrow", tintColor: primaryColor))
+                    )
+                ], spacing: 4.0))
+                segments.append(AnyComponentWithIdentity(
+                    id: "gram",
+                    component: AnyComponent(PlainButtonComponent(
+                        content: gramContent,
+                        contentInsets: UIEdgeInsets(top: 0.0, left: 0.0, bottom: 0.0, right: nyxStarsAmount != nil ? 5.0 : 0.0),
+                        action: { [weak self] in
+                            self?.openWallet?()
+                        }
+                    ))
+                ))
+            }
+            if nyxStarsAmount != nil {
+                let starsContent = AnyComponent(HStack([
+                    AnyComponentWithIdentity(
+                        id: "starIcon",
+                        component: AnyComponent(BundleIconComponent(name: "Premium/Stars/StarSmall", tintColor: nil, maxSize: CGSize(width: 14.0, height: 14.0)))
+                    ),
+                    AnyComponentWithIdentity(
+                        id: "starsAmount",
+                        component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: formattedStars, font: Font.semibold(12.0 * textScale), textColor: primaryColor))))
+                    ),
+                    AnyComponentWithIdentity(
+                        id: "starsArrow",
+                        component: AnyComponent(BundleIconComponent(name: "Item List/InlineTextRightArrow", tintColor: primaryColor))
+                    )
+                ], spacing: 4.0))
+                segments.append(AnyComponentWithIdentity(
+                    id: "stars",
+                    component: AnyComponent(PlainButtonComponent(
+                        content: starsContent,
+                        contentInsets: UIEdgeInsets(top: 0.0, left: currentWalletBalance != nil ? 5.0 : 0.0, bottom: 0.0, right: 0.0),
+                        action: { [weak self] in
+                            // Android: the Stars part opens the Stars screen on the own profile only
+                            if isOwnStars {
+                                self?.openStars?()
+                            }
+                        }
+                    ))
+                ))
+            }
+            let hasGramSegment = currentWalletBalance != nil
             let balanceSize = balance.update(
                 transition: .immediate,
                 component: AnyComponent(PlainButtonComponent(
-                    content: AnyComponent(HStack([
-                        AnyComponentWithIdentity(
-                            id: "title",
-                            component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: balanceTitle, font: Font.regular(12.0 * textScale), textColor: primaryColor))))
-                        ),
-                        AnyComponentWithIdentity(
-                            id: self.isAvatarExpanded ? "iconCutout" : "iconWithStar",
-                            component: self.isAvatarExpanded ? AnyComponent(Image(image: self.walletBalanceCutoutIcon(color: iconColor), size: CGSize(width: 14.0, height: 14.0), contentMode: .center)) : AnyComponent(ZStack([
-                                AnyComponentWithIdentity(
-                                    id: "base",
-                                    component: AnyComponent(BundleIconComponent(name: "Wallet/TopGram", tintColor: iconColor, maxSize: CGSize(width: 14.0, height: 14.0)))
-                                ),
-                                AnyComponentWithIdentity(
-                                    id: "star",
-                                    component: AnyComponent(BundleIconComponent(name: "Wallet/TransactionGramHighlight", tintColor: .white, maxSize: CGSize(width: 14.0, height: 14.0)))
-                                )
-                            ]))
-                        ),
-                        AnyComponentWithIdentity(
-                            id: "amount",
-                            component: AnyComponent(MultilineTextComponent(text: .plain(amountText)))
-                        ),
-                        AnyComponentWithIdentity(
-                            id: "arrow",
-                            component: AnyComponent(BundleIconComponent(name: "Item List/InlineTextRightArrow", tintColor: primaryColor))
-                        )
-                    ], spacing: 4.0)),
+                    content: AnyComponent(HStack(segments, spacing: 4.0)),
                     background: AnyComponent(RoundedRectangle(color: contentButtonBackgroundColor, cornerRadius: 10.0)),
                     minSize: CGSize(width: 0.0, height: 20.0),
                     contentInsets: UIEdgeInsets(top: 1.0, left: 8.0, bottom: 1.0, right: 8.0),
                     action: { [weak self] in
-                        self?.openWallet?()
+                        if hasGramSegment {
+                            self?.openWallet?()
+                        } else if isOwnStars {
+                            self?.openStars?()
+                        }
                     }
                 )),
                 environment: {},
@@ -2669,7 +2833,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
             if let balanceView = balance.view {
                 balanceView.isAccessibilityElement = true
-                balanceView.accessibilityLabel = presentationData.strings.Wallet_Send_Balance(formattedBalance).string
+                balanceView.accessibilityLabel = presentationData.strings.Wallet_Send_Balance([formattedBalance.isEmpty ? nil : formattedBalance + " Gram", formattedStars.isEmpty ? nil : formattedStars + " Stars"].compactMap { $0 }.joined(separator: ", ")).string
                 balanceView.accessibilityTraits = .button
                 if balanceView.superview == nil {
                     // Newly loaded balance fades in at its final position.
@@ -2826,7 +2990,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 }
             }
         }
-        if currentWalletBalance == nil, let balance = self.walletBalance {
+        if !hasBalancePill, let balance = self.walletBalance {
             self.walletBalance = nil
             balance.view?.isUserInteractionEnabled = false
             if transition.isAnimated {

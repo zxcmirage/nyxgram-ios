@@ -554,7 +554,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, UIScr
                 }
                 f(.default)
                 
-                self.openShareLink?("https://t.me/\(addressName)/c/\(id)")
+                self.openShareLink?("https://nyxgram.new.tg/\(addressName)/c/\(id)")
             })))
         }
         
@@ -1200,7 +1200,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, UIScr
         }
         
         if case let .unique(gift) = gift.gift {
-            let link = "https://t.me/nft/\(gift.slug)"
+            let link = "https://nyxgram.new.tg/nft/\(gift.slug)"
             
             items.append(.action(ContextMenuActionItem(text: strings.PeerInfo_Gifts_Context_CopyLink, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Link"), color: theme.contextMenu.primaryColor) }, action: { [weak self] c, f in
                 c?.dismiss(completion: { [weak self] in

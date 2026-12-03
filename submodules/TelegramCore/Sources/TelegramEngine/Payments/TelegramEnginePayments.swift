@@ -132,6 +132,11 @@ public extension TelegramEngine {
         public func peerStarsContext() -> StarsContext {
             return StarsContext(account: self.account, ton: false)
         }
+
+        /// NyxGram: another user's Stars balance (nil while hidden by the server).
+        public func nyxPeerStarsBalance(peerId: EnginePeer.Id) -> Signal<Int64?, NoError> {
+            return _internal_nyxPeerStarsBalance(account: self.account, peerId: peerId)
+        }
         
         public func peerTonContext() -> StarsContext {
             return StarsContext(account: self.account, ton: true)

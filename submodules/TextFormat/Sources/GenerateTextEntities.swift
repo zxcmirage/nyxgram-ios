@@ -7,6 +7,7 @@ private let whitelistedHosts: Set<String> = Set([
     "telegram.org",
     "t.me",
     "telegram.me",
+    "nyxgram.new.tg",
     "telegra.ph",
     "telesco.pe",
     "fragment.com"
