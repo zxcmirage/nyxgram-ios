@@ -23,6 +23,7 @@ import ChatMessageBubbleContentNode
 import ChatMessageItemCommon
 import TextNodeWithEntities
 import GiftItemComponent
+import EmojiTextAttachmentView
 
 private func attributedServiceMessageString(theme: ChatPresentationThemeData, strings: PresentationStrings, nameDisplayOrder: PresentationPersonNameOrder, dateTimeFormat: PresentationDateTimeFormat, message: EngineMessage, accountPeerId: EnginePeer.Id) -> NSAttributedString? {
     return universalServiceMessageString(presentationData: (theme.theme, theme.wallpaper), strings: strings, nameDisplayOrder: nameDisplayOrder, dateTimeFormat: dateTimeFormat, message: message, accountPeerId: accountPeerId, forChatList: false, forForumOverview: false, forAdditionalServiceMessage: true)
@@ -115,7 +116,17 @@ private func nyxOfferCardText(incoming: Bool, peerFirstName: String?, amount: Cu
     return result
 }
 
+// Android StarGiftPatterns TYPE_GIFT: x, y, size (dp from the card's middle), alpha
+private let nyxOfferPatternLocations: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+    (-0.83, -52.16, 12.33, 0.2), (26.66, -40.33, 16.0, 0.2), (44.16, -20.5, 12.33, 0.2), (53.0, 7.33, 16.0, 0.2),
+    (31.0, 23.66, 14.66, 0.2), (0.0, 32.0, 13.33, 0.2), (-29.0, 23.66, 14.0, 0.2), (-53.0, 7.33, 16.0, 0.2),
+    (-44.5, -20.16, 12.33, 0.2), (-27.33, -40.33, 16.0, 0.2), (43.66, 50.0, 14.66, 0.2), (-41.66, 48.0, 14.66, 0.2)
+]
+
 public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode {
+    private let nyxPatternContainer = CALayer()
+    private var nyxPatternLayers: [InlineStickerItemLayer] = []
+    private var nyxPatternKey: (Int64, UInt32)?
     private let nyxCardLayer = CAGradientLayer()
     private let nyxCardMask = CAShapeLayer()
     private let nyxRibbonClip = UIView()
@@ -185,6 +196,7 @@ public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode
         self.nyxCardLayer.mask = self.nyxCardMask
         self.nyxCardLayer.isHidden = true
         self.layer.addSublayer(self.nyxCardLayer)
+        self.nyxCardLayer.addSublayer(self.nyxPatternContainer)
         self.nyxRibbonLabel.text = "оффер"
         self.nyxRibbonLabel.font = Font.semibold(11.0)
         self.nyxRibbonLabel.textColor = .white
@@ -232,7 +244,7 @@ public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode
                 let additionalText: String
                 
                 var hasActionButtons = false
-                var nyxCard: (inner: UIColor, outer: UIColor, text: NSAttributedString)?
+                var nyxCard: (inner: UIColor, outer: UIColor, pattern: UIColor, patternFile: TelegramMediaFile?, text: NSAttributedString)?
                 if let action = item.message.media.first(where: { $0 is TelegramMediaAction }) as? TelegramMediaAction, case let .starGiftPurchaseOffer(gift, amount, expireDate, isAccepted, isDeclined) = action.action {
                     let currentTimestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
                     
@@ -260,15 +272,21 @@ public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode
                     }
                     
                     if case let .unique(unique) = gift {
+                        var patternFile: TelegramMediaFile?
                         for attribute in unique.attributes {
-                            if case let .backdrop(_, _, innerColor, outerColor, _, _, _) = attribute {
+                            if case let .pattern(_, file, _) = attribute {
+                                patternFile = file
+                            }
+                        }
+                        for attribute in unique.attributes {
+                            if case let .backdrop(_, _, innerColor, outerColor, patternColor, _, _) = attribute {
                                 let firstName = item.message.peers[item.message.id.peerId].flatMap { EnginePeer($0) }.flatMap { peer -> String? in
                                     if case let .user(user) = peer {
                                         return user.firstName
                                     }
                                     return nil
                                 }
-                                nyxCard = (UIColor(rgb: UInt32(bitPattern: innerColor)), UIColor(rgb: UInt32(bitPattern: outerColor)), nyxOfferCardText(incoming: incoming, peerFirstName: firstName, amount: amount, gift: unique, expireDate: expireDate, isAccepted: isAccepted, isDeclined: isDeclined, now: currentTimestamp))
+                                nyxCard = (UIColor(rgb: UInt32(bitPattern: innerColor)), UIColor(rgb: UInt32(bitPattern: outerColor)), UIColor(rgb: UInt32(bitPattern: patternColor)), patternFile, nyxOfferCardText(incoming: incoming, peerFirstName: firstName, amount: amount, gift: unique, expireDate: expireDate, isAccepted: isAccepted, isDeclined: isDeclined, now: currentTimestamp))
                                 break
                             }
                         }
@@ -389,6 +407,52 @@ public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode
                                 strongSelf.nyxCardLayer.frame = mediaBackgroundFrame
                                 strongSelf.nyxCardMask.frame = CGRect(origin: .zero, size: mediaBackgroundFrame.size)
                                 let size = mediaBackgroundFrame.size
+                                // Android CardBackground: the gradient's middle at min(50, h/2), radius lerp(min, max, .35) / 2
+                                let gradientRadius = (min(size.width, size.height) + (max(size.width, size.height) - min(size.width, size.height)) * 0.35) / 2.0
+                                let gradientCenterY = min(50.0, size.height / 2.0)
+                                strongSelf.nyxCardLayer.startPoint = CGPoint(x: 0.5, y: gradientCenterY / size.height)
+                                strongSelf.nyxCardLayer.endPoint = CGPoint(x: 0.5 + gradientRadius / size.width, y: (gradientCenterY + gradientRadius) / size.height)
+                                strongSelf.nyxCardLayer.locations = [0.0, 1.0]
+                                // the gift's pattern around the card's middle, in the backdrop's pattern color
+                                strongSelf.nyxPatternContainer.frame = CGRect(origin: .zero, size: size)
+                                if let patternFile = nyxCard.patternFile {
+                                    let key = (patternFile.fileId.id, nyxCard.pattern.rgb)
+                                    if strongSelf.nyxPatternKey?.0 != key.0 || strongSelf.nyxPatternKey?.1 != key.1 {
+                                        strongSelf.nyxPatternKey = key
+                                        for layer in strongSelf.nyxPatternLayers {
+                                            layer.removeFromSuperlayer()
+                                        }
+                                        strongSelf.nyxPatternLayers = nyxOfferPatternLocations.map { location in
+                                            let layer = InlineStickerItemLayer(
+                                                context: .account(item.context),
+                                                userLocation: .other,
+                                                attemptSynchronousLoad: synchronousLoads,
+                                                emoji: ChatTextInputTextCustomEmojiAttribute(interactivelySelectedFromPackId: nil, fileId: patternFile.fileId.id, file: patternFile),
+                                                file: patternFile,
+                                                cache: item.controllerInteraction.presentationContext.animationCache,
+                                                renderer: item.controllerInteraction.presentationContext.animationRenderer,
+                                                placeholderColor: .clear,
+                                                pointSize: CGSize(width: location.2, height: location.2),
+                                                dynamicColor: nyxCard.pattern,
+                                                loopCount: 0
+                                            )
+                                            layer.opacity = Float(location.3)
+                                            strongSelf.nyxPatternContainer.addSublayer(layer)
+                                            return layer
+                                        }
+                                    }
+                                    for (i, layer) in strongSelf.nyxPatternLayers.enumerated() {
+                                        let location = nyxOfferPatternLocations[i]
+                                        layer.frame = CGRect(x: size.width / 2.0 + location.0 - location.2 / 2.0, y: size.height / 2.0 + location.1 - location.2 / 2.0, width: location.2, height: location.2)
+                                        layer.isVisibleForAnimations = false
+                                    }
+                                } else {
+                                    strongSelf.nyxPatternKey = nil
+                                    for layer in strongSelf.nyxPatternLayers {
+                                        layer.removeFromSuperlayer()
+                                    }
+                                    strongSelf.nyxPatternLayers = []
+                                }
                                 if hasActionButtons {
                                     let path = CGMutablePath()
                                     path.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: size.width, height: size.height * 0.5), cornerWidth: 24.0, cornerHeight: 24.0, transform: nil))
