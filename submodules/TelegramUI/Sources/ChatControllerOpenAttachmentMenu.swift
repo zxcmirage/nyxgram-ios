@@ -631,33 +631,13 @@ extension ChatControllerImpl {
                         guard let peer = strongSelf.presentationInterfaceState.renderedPeer?.peer.flatMap(EnginePeer.init) else {
                             return true
                         }
-                        guard let walletContext = strongSelf.context.walletContext else {
-                            return true
-                        }
-                        var acceptedTransferAnimation = false
-                        let controller = WalletSendScreen(
-                            context: strongSelf.context,
-                            updatedPresentationData: strongSelf.updatedPresentationData,
-                            useDefaultAccent: false,
-                            peer: peer,
-                            walletContext: walletContext,
-                            allowOpenRecipientChat: false,
-                            transferAnimation: { [weak self] id, source in
-                                guard let self else { return false }
-                                acceptedTransferAnimation = self.walletTransferAnimationCoordinator().receive(id: id, source: source)
-                                return acceptedTransferAnimation
-                            },
-                            completed: { [weak self, weak attachmentController] in
-                                attachmentController?.attachmentButton = nil
-                                if !acceptedTransferAnimation {
-                                    self?.scrollToEndOfHistory()
-                                }
-                            }
-                        )
-                        controller.transferAnimationWillStart = { [weak self] id in
-                            self?.walletTransferAnimationCoordinator().prepare(id: id)
-                        }
-                        completion(controller, controller.mediaPickerContext)
+                        // NyxGram: Gram is a server ledger, the transfer needs no TON wallet (Android nyxServerSend)
+                        attachmentController?.dismiss(animated: true)
+                        nyxPresentGramTransfer(context: strongSelf.context, peer: peer, present: { [weak self] c in
+                            self?.present(c, in: .window(.root))
+                        }, completed: { [weak self] in
+                            self?.scrollToEndOfHistory()
+                        })
                         strongSelf.controllerNavigationDisposable.set(nil)
                         return true
                     case .audio:

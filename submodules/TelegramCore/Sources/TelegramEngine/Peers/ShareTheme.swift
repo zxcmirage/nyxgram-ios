@@ -287,6 +287,10 @@ func _internal_setShareTheme(account: Account, peerId: PeerId, theme: TelegramSh
     }
 }
 
+// NyxGram: the server may not support share-theme backdrops; after the first failure the app stops
+// asking for them until the next launch (it was ~500 failed requests a day per device).
+private let nyxShareThemeBackdropsUnavailable = Atomic<Bool>(value: false)
+
 func _internal_shareThemeBackdrops(account: Account) -> Signal<[TelegramShareThemeBackdrop], NoError> {
     let postbox = account.postbox
     let network = account.network
@@ -294,9 +298,16 @@ func _internal_shareThemeBackdrops(account: Account) -> Signal<[TelegramShareThe
         return transaction.retrieveItemCacheEntry(id: cachedShareThemeBackdropsEntryId)?.get(CachedShareThemeBackdrops.self)
     }
     |> mapToSignal { cached -> Signal<[TelegramShareThemeBackdrop], NoError> in
+        if nyxShareThemeBackdropsUnavailable.with({ $0 }) {
+            if let cached {
+                return .single(cached.backdrops)
+            }
+            return .complete()
+        }
         let remote = network.request(Api.functions.messages.getShareThemeBackdrops(hash: cached?.hash ?? 0))
         |> map(Optional.init)
         |> `catch` { _ -> Signal<Api.ShareThemeBackdrops?, NoError> in
+            let _ = nyxShareThemeBackdropsUnavailable.swap(true)
             return .single(nil)
         }
         |> mapToSignal { result -> Signal<[TelegramShareThemeBackdrop], NoError> in

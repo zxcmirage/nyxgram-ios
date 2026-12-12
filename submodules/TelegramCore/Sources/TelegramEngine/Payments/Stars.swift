@@ -588,12 +588,23 @@ private final class StarsContextImpl {
             self.updateState(StarsContext.State(flags: [], balance: balance, subscriptions: state.subscriptions, canLoadMoreSubscriptions: state.canLoadMoreSubscriptions, transactions: state.transactions, canLoadMoreTransactions: state.canLoadMoreTransactions, isLoading: false))
             self.load(force: true)
         })
+        if ton {
+            // NyxGram: the Gram ledger reports transfers (sent and received) with updateWalletState;
+            // reload the balance and history right away, as Android GramWallet.requestState does.
+            self.nyxWalletStateDisposable = (account.stateManager.walletStateUpdates()
+            |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+                self?.load(force: true)
+            })
+        }
     }
+    
+    private var nyxWalletStateDisposable: Disposable?
     
     deinit {
         assert(Queue.mainQueue().isCurrent())
         self.disposable.dispose()
         self.updateDisposable?.dispose()
+        self.nyxWalletStateDisposable?.dispose()
     }
     
     private var previousLoadTimestamp: Double?

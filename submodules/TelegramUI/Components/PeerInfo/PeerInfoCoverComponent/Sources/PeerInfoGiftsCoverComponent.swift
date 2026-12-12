@@ -136,10 +136,15 @@ public final class PeerInfoGiftsCoverComponent: Component {
         
         private var isUpdating = false
         
+        // NyxGram: the gifts float in soap bubbles around the avatar, as in the Android client (NyxGiftBubbles.swift)
+        private var nyx: NyxGiftBubblesController?
+        public let nyxFrontView = UIView()
+        
         override public init(frame: CGRect) {
             super.init(frame: frame)
             
-            self.clipsToBounds = true
+            self.clipsToBounds = false
+            self.nyxFrontView.isUserInteractionEnabled = false
             
             self.layer.addSublayer(self.trackingLayer)
             
@@ -148,6 +153,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
                     return
                 }
                 self.isCurrentlyInHierarchy = true
+                self.nyx?.isInHierarchy = true
                 self.updateAnimations()
             }
             
@@ -156,9 +162,15 @@ public final class PeerInfoGiftsCoverComponent: Component {
                     return
                 }
                 self.isCurrentlyInHierarchy = false
+                self.nyx?.isInHierarchy = false
             }
             
-            self.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapped(_:))))
+            // Android onGiftTouch: picked up at once on touch, follows the finger, a tap opens the gift
+            let press = UILongPressGestureRecognizer(target: self, action: #selector(self.nyxPressed(_:)))
+            press.minimumPressDuration = 0.0
+            press.allowableMovement = CGFloat.greatestFiniteMagnitude
+            press.cancelsTouchesInView = true
+            self.addGestureRecognizer(press)
         }
         
         required public init?(coder aDecoder: NSCoder) {
@@ -167,6 +179,28 @@ public final class PeerInfoGiftsCoverComponent: Component {
         
         deinit {
             self.giftsDisposable?.dispose()
+        }
+        
+        @objc private func nyxPressed(_ gestureRecognizer: UILongPressGestureRecognizer) {
+            guard let nyx = self.nyx else {
+                return
+            }
+            let location = gestureRecognizer.location(in: self)
+            switch gestureRecognizer.state {
+            case .began:
+                if !nyx.touchBegan(at: location) {
+                    gestureRecognizer.isEnabled = false
+                    gestureRecognizer.isEnabled = true
+                }
+            case .changed:
+                nyx.touchMoved(to: location)
+            case .ended:
+                nyx.touchEnded(at: location, cancelled: false)
+            case .cancelled, .failed:
+                nyx.touchEnded(at: location, cancelled: true)
+            default:
+                break
+            }
         }
         
         @objc private func tapped(_ gestureRecognizer: UITapGestureRecognizer) {
@@ -234,6 +268,9 @@ public final class PeerInfoGiftsCoverComponent: Component {
         }
         
         public override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            if let nyx = self.nyx {
+                return nyx.hasBubble(at: point)
+            }
             for (_, iconLayer) in self.iconLayers {
                 if iconLayer.frame.contains(point) {
                     return true
@@ -254,6 +291,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
         
         private var scheduledAnimateIn = false
         public func willAnimateIn() {
+            self.nyx?.willAnimateIn()
             self.scheduledAnimateIn = true
             for (_, layer) in self.iconLayers {
                 layer.opacity = 0.0
@@ -265,6 +303,7 @@ public final class PeerInfoGiftsCoverComponent: Component {
                 return
             }
             self.scheduledAnimateIn = false
+            self.nyx?.animateIn()
             
             for (_, layer) in self.iconLayers {
                 layer.opacity = 1.0
@@ -289,6 +328,27 @@ public final class PeerInfoGiftsCoverComponent: Component {
             
             let previousCurrentSize = self.currentSize
             self.currentSize = availableSize
+            
+            let nyx: NyxGiftBubblesController
+            if let current = self.nyx {
+                nyx = current
+            } else {
+                nyx = NyxGiftBubblesController(context: component.context, rearView: self)
+                self.nyx = nyx
+                nyx.isInHierarchy = self.isCurrentlyInHierarchy
+                self.nyxFrontView.addSubview(nyx.frontView)
+            }
+            nyx.frontView.frame = CGRect(origin: .zero, size: availableSize)
+            var nyxAvatarCenter = component.avatarCenter
+            if nyxAvatarCenter.y < 0.0 {
+                nyxAvatarCenter.y = component.statusBarHeight + 75.0
+            }
+            nyx.avatarCenter = nyxAvatarCenter
+            nyx.avatarSize = component.avatarSize
+            nyx.collapseFraction = component.avatarTransitionFraction
+            nyx.openGift = { [weak self] gift in
+                self?.component?.action(gift)
+            }
                     
             let iconSize = CGSize(width: 32.0, height: 32.0)
             
@@ -364,7 +424,8 @@ public final class PeerInfoGiftsCoverComponent: Component {
                                                                           
             var validIds = Set<AnyHashable>()
             var index = 0
-            for gift in self.gifts.prefix(12) {
+            nyx.update(gifts: self.gifts)
+            for gift in self.gifts.prefix(0) {
                 guard index < self.iconPositions.count else {
                     break
                 }

@@ -1179,6 +1179,31 @@ func openResolvedUrlImpl(
                 }
             }
         case let .sendGrams(transfer, tonConnectUrl):
+            // NyxGram: Gram is a server ledger: a transfer to a user or an address goes through the
+            // server with the cloud password (Android nyxServerSend), without the TON wallet.
+            if tonConnectUrl == nil, let transfer {
+                dismissInput()
+                let recipient: NyxGramRecipient
+                var recipientPeer: EnginePeer?
+                switch transfer.recipient {
+                case let .peer(peer, _):
+                    recipient = .peer(peer)
+                    recipientPeer = peer
+                case let .address(address):
+                    recipient = .address(address)
+                }
+                nyxPresentGramTransfer(context: context, recipient: recipient, initialAmountNano: transfer.amountNanograms, present: { c in
+                    present(c, nil)
+                }, completed: { [weak navigationController] in
+                    guard let navigationController, let recipientPeer else {
+                        return
+                    }
+                    context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(recipientPeer), keepStack: .default, useExisting: true, completion: { chatController in
+                        chatController.scrollToEndOfHistory()
+                    }, forceOpenChat: true))
+                })
+                return
+            }
             guard WalletConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isAvailable else {
                 present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: presentationData.strings.Wallet_Unavailable, timeout: nil, customUndoText: nil), action: { _ in return false }), nil)
                 return

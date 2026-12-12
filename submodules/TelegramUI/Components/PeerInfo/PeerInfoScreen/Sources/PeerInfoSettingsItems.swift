@@ -153,10 +153,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             interaction.openSettings(.profile)
         }))
         
-        if WalletConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isAvailable {
+        if WalletConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isAvailable || context.tonContext != nil {
             let balanceText: NSAttributedString
             if let balance = settings.walletBalance, balance > 10_000_000 {
-                var formattedLabel = formatTonAmountText(balance, dateTimeFormat: presentationData.dateTimeFormat)
+                var formattedLabel = formatTonAmountText(balance, dateTimeFormat: presentationData.dateTimeFormat, maxDecimalPositions: 2)
                 if let decimalRange = formattedLabel.range(of: presentationData.dateTimeFormat.decimalSeparator) {
                     let fractionalDigitsCount = formattedLabel[decimalRange.upperBound...].count
                     formattedLabel += String(repeating: "0", count: max(0, 2 - fractionalDigitsCount))
@@ -304,7 +304,8 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             }))
         }
     }
-    if let tonState = data.tonState {
+    // NyxGram: Gram is shown in the "Wallet" row (Android hides the separate TON row)
+    if let tonState = data.tonState, context.walletContext != nil {
         if abs(tonState.balance.value) > 0 {
             let balanceText: NSAttributedString
             if abs(tonState.balance.value) > 0 {

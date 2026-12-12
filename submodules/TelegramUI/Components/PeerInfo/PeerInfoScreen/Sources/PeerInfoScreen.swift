@@ -1580,6 +1580,18 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
 
         self.headerNode.openWallet = { [weak self] in
             guard let self, let controller = self.controller, let peer = self.data?.peer else { return }
+            // NyxGram: tapping another user's Gram opens the transfer right away (Android profile pill)
+            if peer.id != self.context.account.peerId {
+                nyxPresentGramTransfer(context: self.context, peer: peer, present: { [weak controller] c in
+                    controller?.present(c, in: .window(.root))
+                }, completed: { [weak self] in
+                    guard let self, let navigationController = self.controller?.navigationController as? NavigationController else { return }
+                    self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: self.context, chatLocation: .peer(peer), keepStack: .default, useExisting: true, completion: { chatController in
+                        chatController.scrollToEndOfHistory()
+                    }))
+                })
+                return
+            }
             let screen = PeerWalletScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, peer: peer, card: (self.data?.cachedData as? CachedUserData)?.walletCard, sourceView: self.headerNode.walletBalance?.view, sendMoney: { [weak self] peerWalletScreen in
                 guard let self, let controller = self.controller else { return }
                 if peer.id == self.context.account.peerId {

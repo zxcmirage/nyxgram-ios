@@ -62,13 +62,16 @@ final class NyxBannerStore {
         guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else {
             return nil
         }
-        // Same downscale as Android: keep the width around 1080px or less.
-        let maxWidth: CGFloat = 1080.0
+        // Android BitmapFactory inSampleSize: halve while the halved width stays >= 1080px.
         let pixelWidth = image.size.width * image.scale
-        if pixelWidth <= maxWidth * 2.0 {
+        var sampleSize: CGFloat = 1.0
+        while pixelWidth / (sampleSize * 2.0) >= 1080.0 {
+            sampleSize *= 2.0
+        }
+        if sampleSize <= 1.0 {
             return image
         }
-        let scale = maxWidth / pixelWidth
+        let scale = 1.0 / sampleSize
         let size = CGSize(width: floor(image.size.width * image.scale * scale), height: floor(image.size.height * image.scale * scale))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
@@ -229,7 +232,8 @@ private extension CALayer {
         animation.fromValue = 0.0
         animation.toValue = 1.0
         animation.duration = duration
-        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        // Android: alpha = elapsed / 350 ms, linear
+        animation.timingFunction = CAMediaTimingFunction(name: .linear)
         self.add(animation, forKey: "nyxFadeIn")
     }
 }

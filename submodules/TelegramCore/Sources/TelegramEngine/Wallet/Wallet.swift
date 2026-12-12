@@ -808,15 +808,25 @@ public enum NyxGramTransferError: Equatable {
     case server(String)
 }
 
-func _internal_nyxServerGramTransfer(account: Account, recipientPeerId: EnginePeer.Id, amountNano: Int64, comment: String?, tmpPassword: Data) -> Signal<Never, NyxGramTransferError> {
-    let randomId = Int64.random(in: Int64.min ... Int64.max)
+func _internal_nyxServerGramTransfer(account: Account, recipientPeerId: EnginePeer.Id?, recipientAddress: String? = nil, amountNano: Int64, comment: String?, tmpPassword: Data) -> Signal<Never, NyxGramTransferError> {
+    var randomId: Int64 = 0
+    while randomId == 0 {
+        randomId = Int64.random(in: Int64.min ... Int64.max)
+    }
     var body: [String: Any] = [
         "version": 1,
-        "recipient_user_id": recipientPeerId.id._internalGetInt64Value(),
         "random_id": randomId,
         "amount_nanoton": amountNano,
         "tmp_password": tmpPassword.base64EncodedString()
     ]
+    if let recipientPeerId {
+        body["recipient_user_id"] = recipientPeerId.id._internalGetInt64Value()
+    } else if let recipientAddress, !recipientAddress.isEmpty {
+        // Android: a TON address the client cannot map to a user; the server resolves it
+        body["recipient_address"] = recipientAddress
+    } else {
+        return .fail(.server("WALLET_SEND_USER_ONLY"))
+    }
     if let comment, !comment.isEmpty {
         body["comment"] = comment
     }
@@ -824,6 +834,9 @@ func _internal_nyxServerGramTransfer(account: Account, recipientPeerId: EnginePe
         return .fail(.server("NULL_ERROR"))
     }
     return account.postbox.transaction { transaction -> Api.InputUser? in
+        guard let recipientPeerId else {
+            return .inputUserEmpty
+        }
         guard recipientPeerId.namespace == Namespaces.Peer.CloudUser, let peer = transaction.getPeer(recipientPeerId) else {
             return nil
         }
@@ -854,7 +867,7 @@ func _internal_nyxServerGramTransfer(account: Account, recipientPeerId: EnginePe
 
 public extension TelegramEngine.Wallet {
     /// NyxGram: send Gram to a NyxGram user through the server ledger (see `_internal_nyxServerGramTransfer`).
-    func nyxServerGramTransfer(recipientPeerId: EnginePeer.Id, amountNano: Int64, comment: String?, tmpPassword: Data) -> Signal<Never, NyxGramTransferError> {
-        return _internal_nyxServerGramTransfer(account: self.account, recipientPeerId: recipientPeerId, amountNano: amountNano, comment: comment, tmpPassword: tmpPassword)
+    func nyxServerGramTransfer(recipientPeerId: EnginePeer.Id?, recipientAddress: String? = nil, amountNano: Int64, comment: String?, tmpPassword: Data) -> Signal<Never, NyxGramTransferError> {
+        return _internal_nyxServerGramTransfer(account: self.account, recipientPeerId: recipientPeerId, recipientAddress: recipientAddress, amountNano: amountNano, comment: comment, tmpPassword: tmpPassword)
     }
 }

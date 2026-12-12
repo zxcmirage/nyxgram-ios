@@ -738,7 +738,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         let actionButtonKeys: [PeerInfoHeaderButtonKey] = (self.isSettings || self.isMyProfile) ? [] : peerInfoHeaderActionButtons(peer: peer, isSecretChat: isSecretChat, isContact: isContact)
         let buttonKeys: [PeerInfoHeaderButtonKey] = (self.isSettings || self.isMyProfile) ? [] : peerInfoHeaderButtons(peer: peer, cachedData: cachedData, isOpenedFromChat: self.isOpenedFromChat, isExpanded: true, videoCallsEnabled: width > 320.0 && self.videoCallsEnabled, isSecretChat: isSecretChat, isContact: isContact, threadInfo: threadData?.info)
         
-        let backgroundCoverSubject: PeerInfoCoverComponent.Subject?
+        var backgroundCoverSubject: PeerInfoCoverComponent.Subject?
         var backgroundCoverAnimateIn = false
         var backgroundDefaultHeight: CGFloat = 254.0
         var hasBackground = false
@@ -769,6 +769,15 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         let nyxBannerImage = self.nyxBannerImage(peer: peer)
         if nyxBannerImage != nil {
             hasBackground = true
+            // Android NyxBanner.peerColor(): collectible-style colors center 0x2A3242, edge 0x10141C,
+            // white pattern and text; the gift/profile pattern stays on top of the banner.
+            let nyxPatternFileId: Int64?
+            if let status = peer?.emojiStatus, case let .starGift(_, _, _, _, patternFileId, _, _, _, _) = status.content {
+                nyxPatternFileId = patternFileId
+            } else {
+                nyxPatternFileId = peer?.profileBackgroundEmojiId
+            }
+            backgroundCoverSubject = .custom(UIColor(rgb: 0x2A3242), UIColor(rgb: 0x10141C), UIColor(rgb: 0xFFFFFF), nyxPatternFileId)
         }
         
         let currentSavedMusic = self.profileMusic(peer: peer, screenData: screenData)
@@ -2632,6 +2641,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 if giftsCoverView.superview == nil {
                     self.view.insertSubview(giftsCoverView, aboveSubview: self.backgroundBannerView)
                 }
+                // NyxGram: the bubbles on the near side of the ring go over the avatar (Android front layer)
+                if giftsCoverView.nyxFrontView.superview == nil {
+                    self.view.insertSubview(giftsCoverView.nyxFrontView, aboveSubview: self.regularContentNode.view)
+                }
+                transition.updateFrame(view: giftsCoverView.nyxFrontView, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: giftsCoverSize))
+                navigationTransition.updateAlpha(layer: giftsCoverView.nyxFrontView.layer, alpha: backgroundBannerAlpha)
                 if additive {
                     transition.updateFrameAdditive(view: giftsCoverView, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: giftsCoverSize))
                 } else {

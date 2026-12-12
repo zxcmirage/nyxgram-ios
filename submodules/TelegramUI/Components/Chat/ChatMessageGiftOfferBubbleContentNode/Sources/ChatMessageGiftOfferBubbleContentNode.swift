@@ -28,7 +28,99 @@ private func attributedServiceMessageString(theme: ChatPresentationThemeData, st
     return universalServiceMessageString(presentationData: (theme.theme, theme.wallpaper), strings: strings, nameDisplayOrder: nameDisplayOrder, dateTimeFormat: dateTimeFormat, message: message, accountPeerId: accountPeerId, forChatList: false, forForumOverview: false, forAdditionalServiceMessage: true)
 }
 
+// NyxGram: the "offer" card of the Android client (NyxOfferCard): the gift's backdrop as the card,
+// who offers, the price large (Gram in blue), about how much in rubles, the gift and the status, a ribbon "оффер".
+private func nyxOfferNumber(_ value: Double) -> String {
+    let formatter = NumberFormatter()
+    formatter.locale = Locale(identifier: "ru")
+    formatter.numberStyle = .decimal
+    formatter.minimumFractionDigits = 0
+    formatter.maximumFractionDigits = value == value.rounded(.down) ? 0 : 2
+    formatter.roundingMode = .halfEven
+    return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+}
+
+private func nyxOfferRubles(_ rub: Double) -> String {
+    let formatter = NumberFormatter()
+    formatter.locale = Locale(identifier: "ru")
+    formatter.numberStyle = .decimal
+    formatter.minimumFractionDigits = rub >= 100.0 ? 0 : 2
+    formatter.maximumFractionDigits = rub >= 100.0 ? 0 : 2
+    formatter.roundingMode = .halfEven
+    return (formatter.string(from: NSNumber(value: rub)) ?? "\(rub)") + " ₽"
+}
+
+private func nyxOfferCardText(incoming: Bool, peerFirstName: String?, amount: CurrencyAmount, gift: StarGift.UniqueGift, expireDate: Int32, isAccepted: Bool, isDeclined: Bool, now: Int32) -> NSAttributedString {
+    let dim = UIColor(white: 1.0, alpha: 0xB3 / 255.0)
+    let result = NSMutableAttributedString()
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.alignment = .center
+    func add(_ text: String, size: CGFloat, bold: Bool, color: UIColor) {
+        result.append(NSAttributedString(string: text, attributes: [.font: bold ? Font.bold(size) : Font.regular(size), .foregroundColor: color, .paragraphStyle: paragraph]))
+    }
+    let base: CGFloat = 13.0
+    let who: String
+    if !incoming {
+        who = "Ваше предложение"
+    } else if let name = peerFirstName, !name.isEmpty {
+        who = name + " предлагает купить"
+    } else {
+        who = "Предложение о покупке"
+    }
+    add(who, size: base, bold: false, color: dim)
+    add("\n", size: base, bold: false, color: dim)
+    let rub: Double
+    switch amount.currency {
+    case .ton:
+        let value = Double(amount.amount.value) / 1_000_000_000.0
+        add(nyxOfferNumber(value) + " ", size: base * 1.9, bold: true, color: .white)
+        add("Gram", size: base * 1.9, bold: true, color: UIColor(rgb: 0x6CB6FF))
+        rub = value * 2.0
+    case .stars:
+        let value = Double(amount.amount.value)
+        add("⭐", size: base * 1.15, bold: false, color: .white)
+        add(" " + nyxOfferNumber(value.rounded(.down)), size: base * 1.9, bold: true, color: .white)
+        rub = value * 7.0 / 1000.0
+    }
+    add("\n", size: base, bold: false, color: dim)
+    add("~" + nyxOfferRubles(rub), size: base, bold: false, color: dim)
+    add("\n\n", size: base, bold: false, color: dim)
+    var title = gift.title
+    if gift.number > 0 {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.groupingSeparator = " "
+        formatter.usesGroupingSeparator = true
+        title += " #" + (formatter.string(from: NSNumber(value: gift.number)) ?? "\(gift.number)")
+    }
+    add(title, size: base * 1.1, bold: true, color: .white)
+    add("\n", size: base, bold: false, color: dim)
+    let status: String
+    if isAccepted {
+        status = "Предложение принято"
+    } else if isDeclined {
+        status = "Предложение отклонено"
+    } else {
+        let left = max(0, expireDate - now)
+        if left == 0 {
+            status = "Предложение истекло"
+        } else {
+            let h = left / 3600
+            let m = (left % 3600) / 60
+            let t = h > 0 ? ("\(h) ч" + (m > 0 && h < 10 ? " \(m) мин" : "")) : "\(max(1, m)) мин"
+            status = "Предложение · истекает через " + t
+        }
+    }
+    add(status, size: base, bold: false, color: dim)
+    return result
+}
+
 public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode {
+    private let nyxCardLayer = CAGradientLayer()
+    private let nyxCardMask = CAShapeLayer()
+    private let nyxRibbonClip = UIView()
+    private let nyxRibbonView = UIView()
+    private let nyxRibbonLabel = UILabel()
     private var mediaBackgroundContent: WallpaperBubbleBackgroundNode?
     private let titleNode: TextNode
     private let subtitleNode: TextNodeWithEntities
@@ -87,6 +179,23 @@ public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode
         
         super.init()
         
+        self.nyxCardLayer.type = .radial
+        self.nyxCardLayer.startPoint = CGPoint(x: 0.5, y: 0.5)
+        self.nyxCardLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+        self.nyxCardLayer.mask = self.nyxCardMask
+        self.nyxCardLayer.isHidden = true
+        self.layer.addSublayer(self.nyxCardLayer)
+        self.nyxRibbonLabel.text = "оффер"
+        self.nyxRibbonLabel.font = Font.semibold(11.0)
+        self.nyxRibbonLabel.textColor = .white
+        self.nyxRibbonLabel.textAlignment = .center
+        self.nyxRibbonView.addSubview(self.nyxRibbonLabel)
+        self.nyxRibbonClip.addSubview(self.nyxRibbonView)
+        self.nyxRibbonClip.clipsToBounds = true
+        self.nyxRibbonClip.layer.cornerRadius = 24.0
+        self.nyxRibbonClip.isHidden = true
+        self.nyxRibbonClip.isUserInteractionEnabled = false
+        
         self.addSubnode(self.titleNode)
         self.addSubnode(self.subtitleNode.textNode)
     }
@@ -123,6 +232,7 @@ public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode
                 let additionalText: String
                 
                 var hasActionButtons = false
+                var nyxCard: (inner: UIColor, outer: UIColor, text: NSAttributedString)?
                 if let action = item.message.media.first(where: { $0 is TelegramMediaAction }) as? TelegramMediaAction, case let .starGiftPurchaseOffer(gift, amount, expireDate, isAccepted, isDeclined) = action.action {
                     let currentTimestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
                     
@@ -147,6 +257,21 @@ public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode
                         text = item.presentationData.strings.Notification_StarGiftOffer_Offer(peerName, priceString, giftTitle).string
                     } else {
                         text = item.presentationData.strings.Notification_StarGiftOffer_OfferYou(peerName, priceString, giftTitle).string
+                    }
+                    
+                    if case let .unique(unique) = gift {
+                        for attribute in unique.attributes {
+                            if case let .backdrop(_, _, innerColor, outerColor, _, _, _) = attribute {
+                                let firstName = item.message.peers[item.message.id.peerId].flatMap { EnginePeer($0) }.flatMap { peer -> String? in
+                                    if case let .user(user) = peer {
+                                        return user.firstName
+                                    }
+                                    return nil
+                                }
+                                nyxCard = (UIColor(rgb: UInt32(bitPattern: innerColor)), UIColor(rgb: UInt32(bitPattern: outerColor)), nyxOfferCardText(incoming: incoming, peerFirstName: firstName, amount: amount, gift: unique, expireDate: expireDate, isAccepted: isAccepted, isDeclined: isDeclined, now: currentTimestamp))
+                                break
+                            }
+                        }
                     }
                     
                     if isAccepted {
@@ -178,7 +303,7 @@ public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode
                     additionalText = ""
                 }
                 
-                let titleAttributedString = NSMutableAttributedString(attributedString: NSAttributedString(string: additionalText, font: Font.regular(13.0), textColor: textColor, paragraphAlignment: .center))
+                let titleAttributedString = NSMutableAttributedString(attributedString: NSAttributedString(string: nyxCard != nil ? "" : additionalText, font: Font.regular(13.0), textColor: textColor, paragraphAlignment: .center))
               
                 let (titleLayout, titleApply) = makeTitleLayout(TextNodeLayoutArguments(attributedString: titleAttributedString, backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: giftSize.width - 32.0, height: CGFloat.greatestFiniteMagnitude), alignment: .center, cutout: nil, insets: UIEdgeInsets()))
                 
@@ -190,11 +315,12 @@ public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode
                         return ("URL", url)
                     }
                 ), textAlignment: .center)
+                let subtitleText: NSAttributedString = nyxCard?.text ?? attributedText
                 
                 let textConstrainedSize = CGSize(width: giftSize.width - 32.0, height: CGFloat.greatestFiniteMagnitude)
-                let (subtitleLayout, subtitleApply) = makeSubtitleLayout(TextNodeLayoutArguments(attributedString: attributedText, backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: textConstrainedSize, alignment: .center, cutout: nil, insets: UIEdgeInsets()))
+                let (subtitleLayout, subtitleApply) = makeSubtitleLayout(TextNodeLayoutArguments(attributedString: subtitleText, backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: textConstrainedSize, alignment: .center, cutout: nil, insets: UIEdgeInsets()))
            
-                giftSize.height = titleLayout.size.height + subtitleLayout.size.height + 162.0
+                giftSize.height = titleLayout.size.height + subtitleLayout.size.height + (nyxCard != nil ? 139.0 : 162.0)
                 
                 let backgroundSize = CGSize(width: giftSize.width, height: giftSize.height + 4.0)
                 
@@ -254,6 +380,45 @@ public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode
                                 }
                             }
                             
+                            // NyxGram offer card: the backdrop, clipped to the card's shape, and the ribbon
+                            if let nyxCard {
+                                CATransaction.begin()
+                                CATransaction.setDisableActions(true)
+                                strongSelf.nyxCardLayer.isHidden = false
+                                strongSelf.nyxCardLayer.colors = [nyxCard.inner.cgColor, nyxCard.outer.cgColor]
+                                strongSelf.nyxCardLayer.frame = mediaBackgroundFrame
+                                strongSelf.nyxCardMask.frame = CGRect(origin: .zero, size: mediaBackgroundFrame.size)
+                                let size = mediaBackgroundFrame.size
+                                if hasActionButtons {
+                                    let path = CGMutablePath()
+                                    path.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: size.width, height: size.height * 0.5), cornerWidth: 24.0, cornerHeight: 24.0, transform: nil))
+                                    path.addPath(CGPath(roundedRect: CGRect(x: 0, y: size.height * 0.5 - 30.0, width: size.width, height: size.height * 0.5 + 30.0), cornerWidth: 8.0, cornerHeight: 8.0, transform: nil))
+                                    strongSelf.nyxCardMask.path = path
+                                } else {
+                                    strongSelf.nyxCardMask.path = CGPath(roundedRect: CGRect(origin: .zero, size: size), cornerWidth: 24.0, cornerHeight: 24.0, transform: nil)
+                                }
+                                if strongSelf.nyxRibbonClip.superview == nil {
+                                    strongSelf.view.addSubview(strongSelf.nyxRibbonClip)
+                                }
+                                strongSelf.nyxRibbonClip.isHidden = false
+                                strongSelf.nyxRibbonClip.frame = mediaBackgroundFrame
+                                var h: CGFloat = 0.0, sat: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 0.0
+                                nyxCard.outer.getHue(&h, saturation: &sat, brightness: &b, alpha: &a)
+                                strongSelf.nyxRibbonView.backgroundColor = UIColor(hue: h, saturation: min(1.0, sat * 1.15), brightness: b * 0.75, alpha: 1.0)
+                                let ribbonSize = CGSize(width: 92.0, height: 18.0)
+                                strongSelf.nyxRibbonView.transform = .identity
+                                strongSelf.nyxRibbonView.bounds = CGRect(origin: .zero, size: ribbonSize)
+                                strongSelf.nyxRibbonLabel.frame = CGRect(origin: .zero, size: ribbonSize)
+                                strongSelf.nyxRibbonView.center = CGPoint(x: mediaBackgroundFrame.width - 22.0, y: 22.0)
+                                strongSelf.nyxRibbonView.transform = CGAffineTransform(rotationAngle: .pi / 4.0)
+                                CATransaction.commit()
+                                strongSelf.mediaBackgroundContent?.isHidden = true
+                            } else {
+                                strongSelf.nyxCardLayer.isHidden = true
+                                strongSelf.nyxRibbonClip.isHidden = true
+                                strongSelf.mediaBackgroundContent?.isHidden = false
+                            }
+                            
                             if let uniqueGift {
                                 let iconSize = CGSize(width: 94.0, height: 94.0)
                                 let _ = strongSelf.giftIcon.update(
@@ -307,7 +472,7 @@ public class ChatMessageGiftOfferBubbleContentNode: ChatMessageBubbleContentNode
     }
     
     override public func tapActionAtPoint(_ point: CGPoint, gesture: TapLongTapOrDoubleTapGesture, isEstimating: Bool) -> ChatMessageBubbleContentTapAction {
-        if self.mediaBackgroundContent?.frame.contains(point) == true {
+        if self.mediaBackgroundContent?.frame.contains(point) == true || (!self.nyxCardLayer.isHidden && self.nyxCardLayer.frame.contains(point)) {
             return ChatMessageBubbleContentTapAction(content: .openMessage)
         } else {
             return ChatMessageBubbleContentTapAction(content: .none)

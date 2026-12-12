@@ -73,7 +73,9 @@ public func formatTonAmountText(_ value: Int64, dateTimeFormat: PresentationDate
     let magnitude = value.magnitude
     let integerPart = magnitude / 1_000_000_000
     let fractionalPart = magnitude % 1_000_000_000
-    let decimalPositions = min(9, max(0, maxDecimalPositions ?? 9))
+    // NyxGram: "all decimals" (nil) means Android GramWallet.formatGrams: two decimals from one Gram,
+    // the full precision only below one (ledger amounts must not show float-like tails such as 1,334.710000001)
+    let decimalPositions = min(9, max(0, maxDecimalPositions ?? (integerPart > 0 ? 2 : 9)))
 
     let fractionalDigits = String(fractionalPart)
     let fullFractionalPart = String(repeating: "0", count: 9 - fractionalDigits.count) + fractionalDigits
@@ -112,10 +114,14 @@ public func formatTonAmountText(_ value: Int64, dateTimeFormat: PresentationDate
 
 public func formatStarsAmountText(_ amount: StarsAmount, dateTimeFormat: PresentationDateTimeFormat, showPlus: Bool = false) -> String {
     var balanceText = presentationStringsFormattedNumber(Int32(clamping: amount.value), dateTimeFormat.groupingSeparator)
-    let fraction = abs(Double(amount.nanos)) / 10e6
-    if fraction > 0.0 {
+    // NyxGram: two decimals, keeping the leading zero (0.05 was shown as 0.5) and without trailing zeros
+    var fractionText = String(format: "%02d", Int(abs(amount.nanos) / 10_000_000) % 100)
+    while fractionText.hasSuffix("0") {
+        fractionText.removeLast()
+    }
+    if !fractionText.isEmpty {
         balanceText.append(dateTimeFormat.decimalSeparator)
-        balanceText.append("\(Int32(fraction))")
+        balanceText.append(fractionText)
     }
     if amount.value < 0 {
     } else if showPlus {

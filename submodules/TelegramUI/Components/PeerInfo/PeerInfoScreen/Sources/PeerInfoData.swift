@@ -1000,6 +1000,13 @@ func peerInfoScreenSettingsData(context: AccountContext, peerId: EnginePeer.Id, 
             return state.balance.currentValue
         }
         |> distinctUntilChanged
+    } else if let tonContext {
+        // NyxGram: no TON wallet keys on the device; the Gram balance is the server ledger (tonContext)
+        walletBalance = tonContext.state
+        |> map { state -> Int64? in
+            return state.flatMap { max(0, $0.balance.value) }
+        }
+        |> distinctUntilChanged
     } else {
         walletBalance = .single(nil)
     }
